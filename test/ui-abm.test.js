@@ -13,6 +13,7 @@ describe('ABM: Centros de costo', () => {
     win.STATE.activeTab = 'abm';
     win.STATE.abmSubTab = 'centros';
     win.render();
+    win.handleAction('abrir-abm-form', 'centro'); // el alta se abre en un modal
   });
 
   it('agrega un centro nuevo (código en mayúsculas)', async () => {
@@ -61,6 +62,7 @@ describe('ABM: Categorías', () => {
     win.STATE.activeTab = 'abm';
     win.STATE.abmSubTab = 'categorias';
     win.render();
+    win.handleAction('abrir-abm-form', 'categoria'); // el alta se abre en un modal
   });
 
   it('agrega una categoría normal (tratamiento "Normal" -> tipo vacío)', async () => {
@@ -102,6 +104,7 @@ describe('ABM: Subcategorías', () => {
     win.STATE.activeTab = 'abm';
     win.STATE.abmSubTab = 'subcategorias';
     win.render();
+    win.handleAction('abrir-abm-form', 'subcategoria'); // el alta se abre en un modal
   });
 
   it('se listan ordenadas por Categoría y después por Subcategoría, alfabéticamente', () => {

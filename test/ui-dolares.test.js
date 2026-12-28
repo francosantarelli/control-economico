@@ -159,6 +159,7 @@ describe('ABM: moneda del Centro de Costo', () => {
     win.STATE.activeTab = 'abm';
     win.STATE.abmSubTab = 'centros';
     win.render();
+    win.handleAction('abrir-abm-form', 'centro');
     setVal(win, 'f-centro-codigo', 'da');
     setVal(win, 'f-centro-nombre', 'Dólares Ana');
     setVal(win, 'f-centro-moneda', 'USD');
