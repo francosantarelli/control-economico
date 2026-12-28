@@ -1597,8 +1597,13 @@ function renderInterno(){
   // restaurarlo después de reconstruir el HTML — si no, cada letra tipeada te saca el foco.
   var focoActivo = document.activeElement;
   var focoPendiente = null;
-  if(focoActivo && focoActivo.id && (focoActivo.tagName==='INPUT' || focoActivo.tagName==='TEXTAREA')){
+  if(focoActivo && focoActivo.id && (focoActivo.tagName==='INPUT' || focoActivo.tagName==='TEXTAREA' || focoActivo.tagName==='SELECT')){
     focoPendiente = { id: focoActivo.id, start: focoActivo.selectionStart, end: focoActivo.selectionEnd };
+    // Campos de edición en línea de Movimientos: lo tipeado todavía no está en STATE (se guarda en el
+    // change, al salir del campo), así que si otro guardado re-renderiza la tabla hay que conservarlo.
+    if(focoActivo.tagName==='INPUT' && focoActivo.type==='text' && focoActivo.hasAttribute('data-mov-id')){
+      focoPendiente.valor = focoActivo.value;
+    }
   }
 
   // Guardar el scroll de la lista del filtro múltiple abierto (si hay uno): al tildar una opción
@@ -1796,7 +1801,8 @@ function renderInterno(){
 
   if(focoPendiente){
     var elFoco = document.getElementById(focoPendiente.id);
-    if(elFoco && (elFoco.tagName==='INPUT' || elFoco.tagName==='TEXTAREA')){
+    if(elFoco && (elFoco.tagName==='INPUT' || elFoco.tagName==='TEXTAREA' || elFoco.tagName==='SELECT')){
+      if(focoPendiente.valor !== undefined) elFoco.value = focoPendiente.valor;
       elFoco.focus();
       if(typeof elFoco.setSelectionRange === 'function' && focoPendiente.start !== null && focoPendiente.start !== undefined){
         try{ elFoco.setSelectionRange(focoPendiente.start, focoPendiente.end); }catch(e){}
@@ -2150,18 +2156,21 @@ function camposFaltantes(m){
 // Celdas editables (selects/inputs) para categorizar un movimiento en línea, sin abrir el modal:
 // se usan tanto en "Solo incompletos" como dentro de los grupos de tarjeta desplegables.
 function celdasEditablesMov(m){
+  // Cada control lleva un id estable para que render() le devuelva el foco (y lo tipeado) al
+  // reconstruir la tabla: si no, al guardar el campo anterior (Tab) te saca del que estás escribiendo.
+  var idCtrl = function(campo){ return ' id="mov-inl-'+campo+'-'+m.id+'"'; };
   var subOpcionesFila = subcategoriasOrdenadas(STATE.subcategorias.filter(function(s){ return s.categoriaId===m.categoriaId; }))
     .map(function(s){ return '<option value="'+s.id+'" '+(m.subcategoriaId===s.id?'selected':'')+'>'+esc(s.nombre)+'</option>'; }).join('');
   return {
-    centro: '<td data-label="Centro"><select data-mov-id="'+m.id+'" data-field="centroId"><option value="">—</option>'+
+    centro: '<td data-label="Centro"><select'+idCtrl('centroId')+' data-mov-id="'+m.id+'" data-field="centroId"><option value="">—</option>'+
       centrosOrdenados().map(function(c){ return '<option value="'+c.id+'" '+(m.centroId===c.id?'selected':'')+'>'+esc(c.codigo)+'</option>'; }).join('')+
       '</select></td>',
-    categoria: '<td data-label="Categoría"><select data-mov-id="'+m.id+'" data-field="categoriaId"><option value="">—</option>'+
+    categoria: '<td data-label="Categoría"><select'+idCtrl('categoriaId')+' data-mov-id="'+m.id+'" data-field="categoriaId"><option value="">—</option>'+
       categoriasOrdenadas().map(function(c){ return '<option value="'+c.id+'" '+(m.categoriaId===c.id?'selected':'')+'>'+esc(c.nombre)+'</option>'; }).join('')+
       '</select></td>',
-    subcategoria: '<td data-label="Subcategoría"><select data-mov-id="'+m.id+'" data-field="subcategoriaId"><option value="">—</option>'+subOpcionesFila+'</select></td>',
-    proveedor: '<td data-label="Contraparte">'+(m.tarjeta?'<span title="Pagado con tarjeta de crédito"><i class="bi bi-credit-card"></i></span> ':'')+'<input type="text" data-mov-id="'+m.id+'" data-field="proveedor" value="'+esc(m.proveedor||'')+'" style="width:100%;box-sizing:border-box"></td>',
-    detalle: '<td data-label="Detalle"><input type="text" data-mov-id="'+m.id+'" data-field="detalle" value="'+esc(m.detalle||'')+'" style="width:100%;box-sizing:border-box"></td>'
+    subcategoria: '<td data-label="Subcategoría"><select'+idCtrl('subcategoriaId')+' data-mov-id="'+m.id+'" data-field="subcategoriaId"><option value="">—</option>'+subOpcionesFila+'</select></td>',
+    proveedor: '<td data-label="Contraparte">'+(m.tarjeta?'<span title="Pagado con tarjeta de crédito"><i class="bi bi-credit-card"></i></span> ':'')+'<input type="text"'+idCtrl('proveedor')+' data-mov-id="'+m.id+'" data-field="proveedor" value="'+esc(m.proveedor||'')+'" style="width:100%;box-sizing:border-box"></td>',
+    detalle: '<td data-label="Detalle"><input type="text"'+idCtrl('detalle')+' data-mov-id="'+m.id+'" data-field="detalle" value="'+esc(m.detalle||'')+'" style="width:100%;box-sizing:border-box"></td>'
   };
 }
 

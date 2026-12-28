@@ -276,6 +276,30 @@ describe('Movimientos: edición en línea', () => {
     expect(win.STATE.saldosDirty).toBe(true);
     expect(win.obtenerSaldos().filas.find(f => f.id === 'c-ef').saldo).toBe(-100);
   });
+
+  it('al pasar con Tab de Contraparte a Detalle, el guardado de Contraparte no saca del campo ni pierde lo tipeado', async () => {
+    const win = loadApp();
+    seedBase(win);
+    win.sb = mockSb().client;
+    win.STATE.movimientos = [{ id: 'm1', fecha: '2026-01-05', centroId: 'c-ef', categoriaId: '', subcategoriaId: '', proveedor: '', detalle: '', ingreso: 0, egreso: 100 }];
+    win.STATE.activeTab = 'movimientos';
+    win.STATE.filtros = { centro: [], categoria: [], subcategoria: [], mes: [], texto: '', soloIncompletos: true, soloTarjeta: false };
+    win.render();
+
+    const prov = win.document.querySelector('input[data-mov-id="m1"][data-field="proveedor"]');
+    prov.value = 'Coto';
+    prov.dispatchEvent(new win.Event('change', { bubbles: true })); // sale del campo (Tab): guarda async
+    // antes de que termine el guardado, ya está escribiendo en Detalle
+    const det = win.document.querySelector('input[data-mov-id="m1"][data-field="detalle"]');
+    det.focus();
+    det.value = 'Compra sem';
+    await new Promise(r => setTimeout(r, 0)); // termina el guardado -> render()
+
+    const detNuevo = win.document.querySelector('input[data-mov-id="m1"][data-field="detalle"]');
+    expect(win.STATE.movimientos[0].proveedor).toBe('Coto');
+    expect(win.document.activeElement).toBe(detNuevo);
+    expect(detNuevo.value).toBe('Compra sem');
+  });
 });
 
 describe('Movimientos: "Solo incompletos" incluye los de fecha futura', () => {
