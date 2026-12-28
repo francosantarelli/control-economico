@@ -563,6 +563,17 @@ button.venc-pagar{ font-size:12px; padding:4px 10px; margin-right:4px; }
 .estado-actual .label{ font-size:12px; color:var(--ink-soft); font-weight:500; }
 .estado-actual .value{ font-size:17px; font-weight:600; letter-spacing:-.01em; font-variant-numeric:tabular-nums; margin-top:1px; }
 .estado-actual .sub{ font-size:11.5px; color:var(--ink-soft); font-variant-numeric:tabular-nums; }
+.estado-actual-nota{ font-size:11.5px; font-weight:400; color:var(--ink-soft); text-transform:none; letter-spacing:0; margin-left:6px; }
+button.estado-actual-item{ all:unset; display:block; box-sizing:border-box; cursor:pointer; padding:6px 8px; margin:-6px -8px; border-radius:8px; }
+button.estado-actual-item:hover{ background:var(--bg); }
+button.estado-actual-item:focus-visible{ outline:2px solid var(--accent); outline-offset:1px; }
+button.estado-actual-item .label i{ font-size:10px; opacity:0; transition:opacity .15s; }
+button.estado-actual-item:hover .label i{ opacity:1; }
+.resumen-nota{ font-size:11.5px; color:var(--ink-soft); margin-bottom:10px; }
+.resumen-total-grid{ display:flex; gap:28px; align-items:center; flex-wrap:wrap; }
+.resumen-donut{ flex-shrink:0; }
+.resumen-barras{ flex:1; min-width:260px; }
+.bar-color{ display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:6px; vertical-align:0; }
 .chart-leyenda{ font-size:12px; font-weight:400; color:var(--ink-soft); text-transform:none; letter-spacing:0; display:inline-flex; gap:12px; align-items:center; margin-left:12px; }
 .chart-leyenda i{ display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; }
 @media (max-width: 900px){ .kpis-periodo{ grid-template-columns:1fr 1fr; } .kpis-periodo .kpi-hero{ grid-column:1 / -1; } }

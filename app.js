@@ -3620,14 +3620,17 @@ function renderResumen(){
   var valorUsdArs = STATE.dolarBlueCompra ? tenenciaUsd*STATE.dolarBlueCompra : null;
   var hayDolares = STATE.movimientosUsd.length>0 || STATE.centros.some(centroAdmiteDolares);
   var capAhorro = capacidadAhorroPromedio('6m');
+  function estadoItem(tab, label, cuerpo){
+    return '<button type="button" class="estado-actual-item" data-action="ir-a-pestana" data-id="'+tab+'" title="Ver el detalle">'+
+      '<div class="label">'+label+' <i class="bi bi-chevron-right"></i></div>'+cuerpo+'</button>';
+  }
   var estadoActualHtml = '<div class="card">'+
-    '<h3>Estado actual</h3>'+
-    '<div style="font-size:12px;color:var(--ink-soft);margin-bottom:12px">La foto de hoy. No depende de los filtros.</div>'+
+    '<h3>Estado actual <span class="estado-actual-nota">la foto de hoy, no depende de los filtros</span></h3>'+
     '<div class="estado-actual">'+
-      '<div><div class="label">Saldo en cuentas</div><div class="value'+(saldosGlobal.totalGeneral<0?' egreso':'')+'">'+fmtMonto(saldosGlobal.totalGeneral)+'</div></div>'+
-      '<div><div class="label">Tenencia USDT</div><div class="value">'+fmtCantidadUsdt(saldoUsdtCant)+' USDT</div>'+(valorUsdtArs!==null?'<div class="sub">≈ '+fmtMonto(valorUsdtArs)+'</div>':'')+'</div>'+
-      (hayDolares ? '<div><div class="label">Tenencia dólares</div><div class="value">'+fmtUsd(tenenciaUsd)+'</div>'+(valorUsdArs!==null?'<div class="sub">≈ '+fmtMonto(valorUsdArs)+' (blue)</div>':'')+'</div>' : '')+
-      '<div><div class="label">Ahorro promedio / mes</div><div class="value">'+(capAhorro?fmtMonto(capAhorro.promedio):'—')+'</div>'+(capAhorro?'<div class="sub">últimos 6 meses cerrados, sin '+esc(etiquetaInversion())+'</div>':'')+'</div>'+
+      estadoItem('saldos', 'Saldo en cuentas', '<div class="value'+(saldosGlobal.totalGeneral<0?' egreso':'')+'">'+fmtMonto(saldosGlobal.totalGeneral)+'</div>')+
+      estadoItem('usdt', 'Tenencia USDT', '<div class="value">'+fmtCantidadUsdt(saldoUsdtCant)+' USDT</div>'+(valorUsdtArs!==null?'<div class="sub">≈ '+fmtMonto(valorUsdtArs)+'</div>':''))+
+      (hayDolares ? estadoItem('dolares', 'Tenencia dólares', '<div class="value">'+fmtUsd(tenenciaUsd)+'</div>'+(valorUsdArs!==null?'<div class="sub">≈ '+fmtMonto(valorUsdArs)+' (blue)</div>':'')) : '')+
+      estadoItem('flujo', 'Ahorro promedio / mes', '<div class="value">'+(capAhorro?fmtMonto(capAhorro.promedio):'—')+'</div>'+(capAhorro?'<div class="sub">últimos 6 meses cerrados, sin '+esc(etiquetaInversion())+'</div>':''))+
     '</div>'+
   '</div>';
 
@@ -3647,11 +3650,12 @@ function renderResumen(){
   var maxBar = lista.length ? Math.abs(lista[0].monto) : 1;
 
   function etiquetaCant(cant){ return ' <span style="color:var(--ink-soft);font-weight:400">('+cant+' mov.)</span>'; }
-  var bars = lista.map(function(x){
+  var bars = lista.map(function(x, i){
+    var colorPorcion = i<8 ? PALETA_DONUT[i%PALETA_DONUT.length] : 'var(--track)';
     var pct = maxBar ? Math.round((Math.abs(x.monto)/maxBar)*100) : 0;
     var claseColor = x.monto >= 0 ? 'ingreso' : 'egreso';
     return '<div class="bar-row bar-row-link" role="button" data-action="ir-a-movimientos-desde-resumen" data-id="'+esc(x.key)+'" title="Ver los movimientos que componen este total">'+
-      '<div class="name">'+esc(x.nombre)+etiquetaCant(x.cant)+'</div>'+
+      '<div class="name"><span class="bar-color" style="background:'+colorPorcion+'"></span>'+esc(x.nombre)+etiquetaCant(x.cant)+'</div>'+
       '<div class="bar-track"><div class="bar-fill '+claseColor+'-fill" style="width:'+pct+'%"></div></div>'+
       '<div class="amt '+claseColor+'">'+fmtMonto(x.monto)+'</div></div>';
   }).join('');
@@ -3690,11 +3694,7 @@ function renderResumen(){
   var restoMonto = lista.slice(8).reduce(function(s,x){return s+x.monto;},0);
   if(restoMonto!==0) segmentos.push({label:'Otros', value:Math.abs(restoMonto), montoReal:restoMonto, color:'var(--track)'});
   var donutSvg = donutChart(segmentos, 160);
-  var leyenda = segmentos.filter(function(s){return s.value>0;}).map(function(s){
-    return '<div style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:4px">'+
-      '<span style="width:10px;height:10px;border-radius:2px;background:'+s.color+';display:inline-block;flex-shrink:0"></span>'+
-      '<span>'+esc(s.label)+'</span><span class="mono '+(s.montoReal>=0?'ingreso':'egreso')+'">'+fmtMonto(s.montoReal)+'</span></div>';
-  }).join('');
+  // Sin leyenda propia: las barras de "Total por ..." llevan el color de su porción y hacen de leyenda.
 
   // Tendencia mensual (Ingreso vs Egreso), respetando filtro de Centro/Categoría pero mostrando todos los meses disponibles
   // (usa su propio set sin aplicar f.mes, porque "filtrados"/movsSinInversion sí lo aplican y acá queremos ver todos los meses igual)
@@ -3740,19 +3740,15 @@ function renderResumen(){
     trendSvg+
   '</div>'+
   '<div class="card">'+
-    '<div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">'+
-      '<div style="flex-shrink:0">'+donutSvg+'</div>'+
-      '<div style="flex:1;min-width:180px">'+(leyenda||'<div class="empty">Sin datos para graficar.</div>')+'</div>'+
-    '</div>'+
-  '</div>'+
-  '<div class="card">'+
     '<h3>Total por '+(f.vista==='centro'?'Centro de Costo':'Categoría')+'</h3>'+
-    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Ingresos menos egresos de cada '+(f.vista==='centro'?'centro':'categoría')+'. Verde = neto a favor (ingreso), rojo = neto en contra (egreso). No incluye TEC (transferencias entre cuentas), '+esc(etiquetaInversion())+' ni Sueldo (quedan afuera de esta comparación).</div>'+
-    (lista.length ? bars+totalListaHtml : '<div class="empty">Todavía no hay movimientos cargados.</div>')+
+    '<div class="resumen-nota">Ingresos menos egresos del período. Tocá una fila para ver sus movimientos.</div>'+
+    (lista.length ?
+      '<div class="resumen-total-grid"><div class="resumen-donut">'+donutSvg+'</div><div class="resumen-barras">'+bars+totalListaHtml+'</div></div>'
+      : '<div class="empty">Todavía no hay movimientos cargados.</div>')+
   '</div>'+
   '<div class="card">'+
     '<h3>Top contrapartes</h3>'+
-    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Las 8 contrapartes con mayor movimiento neto en el período filtrado (mismo recorte que "Total por '+(f.vista==='centro'?'Centro de Costo':'Categoría')+'" de arriba: sin TEC, Sueldo ni '+esc(etiquetaInversion())+').</div>'+
+    '<div class="resumen-nota">Las 8 con mayor movimiento neto en el período.</div>'+
     (listaProveedores.length ? barsProveedores : '<div class="empty">Todavía no hay movimientos cargados.</div>')+
   '</div>'+
   '<div class="card">'+
@@ -3772,9 +3768,14 @@ function renderResumen(){
         '<option value="anio" '+(STATE.grillaRango==='anio'?'selected':'')+'>Este año</option>'+
       '</select></div>'+
     '</div>'+
-    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Ingresos menos egresos por categoría, mes a mes'+(f.centro.length?' (Centro de Costo: '+f.centro.map(function(cid){ return esc(nombreCentro(cid).split(' · ')[0]); }).join(', ')+')':'')+'. Verde = neto a favor, rojo = neto en contra. No incluye TEC, Solo control ni Sueldo. Las categorías de tipo Inversión van aparte, debajo del Total. Ignora el filtro de Mes/Categoría de arriba (usa el selector de rango de acá al lado).</div>'+
+    '<div class="resumen-nota">Ingresos menos egresos por categoría, mes a mes'+(f.centro.length?' (Centro de Costo: '+f.centro.map(function(cid){ return esc(nombreCentro(cid).split(' · ')[0]); }).join(', ')+')':'')+'. Usa el rango de acá al lado, no los filtros de Mes y Categoría.</div>'+
     renderGrillaMensual(movsCentro, STATE.grillaRango)+
-  '</div>';
+  '</div>'+
+  '<details class="saldos-como"><summary><i class="bi bi-info-circle"></i> ¿Qué se cuenta en cada número?</summary><div style="line-height:1.5">'+
+    '<strong>Total por '+(f.vista==='centro'?'centro':'categoría')+' y Top contrapartes:</strong> ingresos menos egresos del período filtrado. Verde = neto a favor, rojo = neto en contra. No incluyen TEC (transferencias entre cuentas), Sueldo ni '+esc(etiquetaInversion())+'.<br>'+
+    '<strong>Comparativa mensual:</strong> tampoco incluye TEC, Solo control ni Sueldo. Las categorías de tipo Inversión van aparte, debajo del Total.<br>'+
+    '<strong>Estado actual:</strong> son los saldos de hoy, sin importar los filtros de arriba.'+
+  '</div></details>';
 }
 
 // ===================== FLUJO DE CAJA =====================
