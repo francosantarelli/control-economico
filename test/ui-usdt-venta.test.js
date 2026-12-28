@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { loadApp } from './helpers/loadApp.js';
+import { loadApp, mockNow } from './helpers/loadApp.js';
 import { seedBase } from './helpers/fixtures.js';
 import { mockSb } from './helpers/mockSb.js';
 
@@ -16,6 +16,7 @@ describe('USDT: venta con categoría fija Sueldo › Venta USDT', () => {
     win.STATE.usdtMovimientos = [];
     win.sb = mockSb().client;
     win.STATE.activeTab = 'usdt';
+    win.STATE.usdtFormAbierto = true; // el formulario se abre en un modal con "− Venta"
     win.STATE.usdtDraft = { tipo: 'venta', fecha: '', cantidad: '', detalle: '', montoArs: '', centroId: '', categoriaId: '', subcategoriaId: '' };
     win.render();
   });
@@ -81,6 +82,7 @@ describe('USDT: venta con categoría propia "Venta USDT"', () => {
     win.STATE.usdtMovimientos = [];
     win.sb = mockSb().client;
     win.STATE.activeTab = 'usdt';
+    win.STATE.usdtFormAbierto = true; // el formulario se abre en un modal con "− Venta"
     win.STATE.usdtDraft = { tipo: 'venta', fecha: '', cantidad: '', detalle: '', montoArs: '', centroId: '', categoriaId: '', subcategoriaId: '' };
     win.render();
     expect(win.document.body.textContent).toContain('Venta USDT');
@@ -96,5 +98,45 @@ describe('USDT: venta con categoría propia "Venta USDT"', () => {
     expect(win.STATE.movimientos[0].subcategoriaId).toBeFalsy();
     expect(win.esIngresoPorVentaUsdt(win.STATE.movimientos[0], {})).toBe(true);
     expect(win.esVentaUsdtFacturable({ id: 'x', categoriaId: 'cat-venta-usdt', ingreso: 1000 })).toBe(true);
+  });
+});
+
+describe('USDT: pantalla', () => {
+  let win, restore;
+  beforeEach(() => {
+    win = loadApp();
+    restore = mockNow(win, '2026-11-06T12:00:00');
+    seedBase(win);
+    win.sb = mockSb().client;
+    win.STATE.usdtMovimientos = [
+      { id: 'u0', tipo: 'ingreso', fecha: '2025-12-05', cantidad: 400 },               // del año pasado: no cuenta en el año
+      { id: 'u1', tipo: 'ingreso', fecha: '2026-10-05', cantidad: 600, montoArs: 720000 },
+      { id: 'u2', tipo: 'venta', fecha: '2026-10-20', cantidad: 200, montoArs: 250000, cotizacion: 1250, centroId: 'c-ef' }
+    ];
+    win.STATE.usdtCotizacionBid = 1300;
+    win.STATE.activeTab = 'usdt';
+  });
+
+  it('muestra tenencia, valor hoy e ingresos y ventas del año', () => {
+    win.render();
+    const kpis = win.document.querySelector('.saldos-kpis').textContent;
+    expect(kpis).toContain('800,00 USDT');            // 400 + 600 − 200
+    expect(kpis).toContain('1.040.000,00');           // 800 × 1.300
+    expect(kpis).toContain('Ingresos 2026');
+    expect(kpis).toContain('600,00 USDT');
+    expect(kpis).toContain('≈ $720.000,00 como sueldo');
+    expect(kpis).toContain('$250.000,00 cobrados · promedio $1.250,00');
+    restore();
+  });
+
+  it('"− Venta" abre el formulario en un modal con el tipo elegido, y Cancelar lo cierra', () => {
+    win.render();
+    expect(win.document.getElementById('f-usdt-tipo')).toBeNull();
+    win.document.querySelector('[data-action="abrir-usdt"][data-id="venta"]').click();
+    expect(win.document.querySelector('.modal-card h2').textContent).toBe('Vender USDT');
+    expect(win.document.getElementById('f-usdt-tipo').value).toBe('venta');
+    win.document.querySelector('.modal-card [data-action="cancel-edit"]').click();
+    expect(win.document.getElementById('f-usdt-tipo')).toBeNull();
+    restore();
   });
 });

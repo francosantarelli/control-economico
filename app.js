@@ -16,7 +16,7 @@ var STATE = { centros: [], categorias: [], subcategorias: [], movimientos: [], v
   nuevoMovAbierto:false, movDraftCentroDestinoId:'', comboAbierto:null, comboBusqueda:'', comboHighlight:0,
   movSeleccionados:[], bulkEditMovAbierto:false, bulkEditMovMsg:null, movPaginaActual:1, gruposAbiertos:{},
   tema: (function(){ try{ return localStorage.getItem('controlTema')==='oscuro' ? 'oscuro' : 'claro'; }catch(e){ return 'claro'; } })(),
-  menuUsuarioAbierto:false, usdtFormMsg:null, usdtDraft:null, usdtIngresoOpcionalesAbierto:false,
+  menuUsuarioAbierto:false, usdtFormMsg:null, usdtDraft:null, usdtIngresoOpcionalesAbierto:false, usdtFormAbierto:false,
   usdtCotizacionBid:null, usdtCotizacionActualizada:null, usdtCotizacionError:null, usdtCotizacionCargando:false,
   dolaresDraft:null, dolaresFormMsg:null, dolaresFormAbierto:false, dolaresFiltroCentro:'', dolaresFiltroTipo:'', dolarBlueCompra:null, dolarBlueVenta:null, dolarBlueActualizada:null, dolarBlueError:null, dolarBlueCargando:false,
   deudaFormMsg:null, flujoVentana:'6m', flujoHorizonte:12, filtrosMovAbiertos:false };
@@ -4406,13 +4406,13 @@ function campoUsdt(e){
   if(esVenta){
     camposTipo = ''+
       '<div class="fields-row" style="margin-top:10px">'+
-        '<div class="field"><label>Monto recibido (ARS)</label><input type="number" step="0.01" id="f-usdt-monto-ars" value="'+esc(e.montoArs)+'" style="width:140px"></div>'+
-        '<div class="field"><label>Centro de Costo destino</label><select id="f-usdt-centro"><option value="">Elegir...</option>'+
+        '<div class="field"><label>Pesos cobrados (ARS)</label><input type="number" step="0.01" id="f-usdt-monto-ars" value="'+esc(e.montoArs)+'" style="width:140px"></div>'+
+        '<div class="field"><label>Cobrado en (cuenta en pesos)</label><select id="f-usdt-centro"><option value="">Elegir...</option>'+
           centrosOrdenados().map(function(c){ return '<option value="'+c.id+'" '+(e.centroId===c.id?'selected':'')+'>'+esc(c.codigo)+' · '+esc(c.nombre)+'</option>'; }).join('')+
         '</select></div>'+
         categoriaSubHtml+
       '</div>'+
-      '<div style="font-size:11px;color:var(--ink-soft);margin-top:8px">Al guardar se crea (o actualiza) automáticamente un ingreso en pesos en Movimientos, por el monto recibido, en el Centro de Costo elegido acá'+(destinoVenta?' y con categoría '+esc(destinoVenta.etiqueta)+' (no se cuenta de nuevo como Sueldo: ya se contó al ingresar el USDT)':' y la Categoría elegida')+'.</div>';
+      '<div style="font-size:11px;color:var(--ink-soft);margin-top:8px">Al guardar se crea (o actualiza) automáticamente un ingreso en pesos en Movimientos, por los pesos cobrados, en la cuenta elegida acá'+(destinoVenta?' y con categoría '+esc(destinoVenta.etiqueta)+' (no se cuenta de nuevo como Sueldo: ya se contó al ingresar el USDT)':' y la Categoría elegida')+'.</div>';
   } else {
     var cantidadNum = parseFloat(e.cantidad)||0;
     var sugerenciaCotizacion = STATE.usdtCotizacionBid && cantidadNum
@@ -4426,7 +4426,7 @@ function campoUsdt(e){
         categoriaSubHtml+
         '<div class="field"><label>Valor en pesos (referencial)</label><input type="number" step="0.01" id="f-usdt-monto-ars" value="'+esc(e.montoArs)+'" style="width:140px">'+sugerenciaCotizacion+'</div>'+
       '</div>'+
-      '<div style="font-size:11px;color:var(--ink-soft);margin-top:8px">Todo ingreso de USDT cuenta como Sueldo en Resumen y Flujo de Caja. Si cargás un valor en pesos se usa ese; si no, se valúa a la cotización con la que se vendió (o a la de hoy, si todavía no se vendió). No crea ningún movimiento en pesos ni afecta ningún Centro de Costo.</div>'
+      '<div style="font-size:11px;color:var(--ink-soft);margin-top:8px">Todo ingreso de USDT cuenta como Sueldo en Resumen y Flujo de Caja. Si cargás un valor en pesos se usa ese; si no, se valúa a la cotización con la que se vendió (o a la de hoy, si todavía no se vendió). No crea ningún movimiento en pesos ni mueve el saldo de ninguna cuenta.</div>'
       : '<button type="button" class="link" data-action="toggle-usdt-opcionales" style="padding:6px 0;font-size:12px;margin-top:4px"><i class="bi bi-plus-circle"></i> Valor en pesos y categoría (opcional)</button>';
   }
   return ''+
@@ -4444,74 +4444,101 @@ function campoUsdt(e){
 }
 function renderUsdt(){
   var saldo = calcularSaldoUsdt();
-  var editing = STATE.editing && STATE.editing.type==='usdt' ? STATE.usdtMovimientos.find(function(x){return x.id===STATE.editing.id;}) : null;
-  var editingNormalizado = editing ? {
-    tipo: editing.tipo, fecha: editing.fecha, cantidad: editing.cantidad, detalle: editing.detalle,
-    montoArs: editing.montoArs||'', centroId: editing.centroId, categoriaId: editing.categoriaId, subcategoriaId: editing.subcategoriaId
-  } : null;
-  var e = STATE.usdtDraft || editingNormalizado || {tipo:'ingreso', fecha:fechaHoyISO(), cantidad:'', detalle:'', montoArs:'', centroId:'', categoriaId:'', subcategoriaId:''};
+  var cot = STATE.usdtCotizacionBid;
 
-  var formHtml = '';
-  if(editing){
+  // ---------- Formulario (modal): alta con "+ Ingreso"/"− Venta", o edición ----------
+  var editing = STATE.editing && STATE.editing.type==='usdt' ? STATE.usdtMovimientos.find(function(x){return x.id===STATE.editing.id;}) : null;
+  if(editing || STATE.usdtFormAbierto){
+    var editingNormalizado = editing ? {
+      tipo: editing.tipo, fecha: editing.fecha, cantidad: editing.cantidad, detalle: editing.detalle,
+      montoArs: editing.montoArs||'', centroId: editing.centroId, categoriaId: editing.categoriaId, subcategoriaId: editing.subcategoriaId
+    } : null;
+    var e = STATE.usdtDraft || editingNormalizado || {tipo:'ingreso', fecha:fechaHoyISO(), cantidad:'', detalle:'', montoArs:'', centroId:'', categoriaId:'', subcategoriaId:''};
+    var tituloModal = editing ? 'Editar movimiento de USDT' : (e.tipo==='venta' ? 'Vender USDT' : 'Ingreso de USDT');
     MODAL_HTML = '<div class="modal-overlay" data-modal-backdrop="edit"><div class="modal-card">'+
-      '<h2>Editar movimiento USDT</h2>'+
+      '<h2>'+esc(tituloModal)+'</h2>'+
       campoUsdt(e)+
       '<div class="fields-row" style="margin-top:14px">'+
-        '<button data-action="save-usdt" data-id="'+editing.id+'">Guardar cambios</button>'+
+        '<button data-action="save-usdt" data-id="'+(editing?editing.id:'')+'">'+(editing?'Guardar cambios':'Agregar')+'</button>'+
         '<button class="secondary" data-action="cancel-edit">Cancelar</button>'+
       '</div>'+
     '</div></div>';
-  } else {
-    formHtml = ''+
-    '<div class="card">'+
-      '<h2>Nuevo movimiento USDT</h2>'+
-      campoUsdt(e)+
-      '<div class="fields-row" style="margin-top:14px"><button data-action="save-usdt" data-id="">Agregar</button></div>'+
-    '</div>';
   }
 
+  // ---------- Indicadores: tenencia, valor hoy y lo que entró / se vendió en el año ----------
+  var anio = fechaHoyISO().slice(0,4);
+  var delAnio = STATE.usdtMovimientos.filter(function(u){ return (u.fecha||'').slice(0,4)===anio; });
+  var valoresIngreso = valoresArsIngresosUsdt();
+  var ingresosAnio = delAnio.filter(function(u){ return u.tipo==='ingreso'; });
+  var ventasAnio = delAnio.filter(function(u){ return u.tipo==='venta'; });
+  var cantIngresos = ingresosAnio.reduce(function(a,u){ return a+(Number(u.cantidad)||0); }, 0);
+  var pesosIngresos = ingresosAnio.reduce(function(a,u){ return a+(valoresIngreso[u.id]||0); }, 0);
+  var cantVentas = ventasAnio.reduce(function(a,u){ return a+(Number(u.cantidad)||0); }, 0);
+  var pesosVentas = ventasAnio.reduce(function(a,u){ return a+(Number(u.montoArs)||0); }, 0);
+
+  var valorHoyHtml = STATE.usdtCotizacionCargando && !cot ? '<div class="value saldos-sub" style="font-size:14px">Consultando…</div>'
+    : cot ? '<div class="value">'+fmtMonto(saldo*cot)+'</div><div class="saldos-sub">a $'+fmtMonto(cot)+' por USDT (Binance P2P)</div>'
+    : '<div class="value saldos-sub" style="font-size:14px">Sin cotización</div>';
+  var kpis = '<div class="saldos-kpis">'+
+    '<div class="summary-card"><div class="label">Tenencia</div><div class="value'+(saldo<0?' egreso':'')+'">'+fmtCantidadUsdt(saldo)+' USDT</div></div>'+
+    '<div class="summary-card"><div class="label">Valor hoy en pesos</div>'+valorHoyHtml+'</div>'+
+    '<div class="summary-card"><div class="label">Ingresos '+anio+'</div><div class="value">'+fmtCantidadUsdt(cantIngresos)+' USDT</div>'+
+      (cantIngresos ? '<div class="saldos-sub">≈ $'+fmtMonto(pesosIngresos)+' como sueldo</div>' : '<div class="saldos-sub">Sin ingresos este año</div>')+'</div>'+
+    '<div class="summary-card"><div class="label">Ventas '+anio+'</div><div class="value">'+fmtCantidadUsdt(cantVentas)+' USDT</div>'+
+      (cantVentas ? '<div class="saldos-sub">$'+fmtMonto(pesosVentas)+' cobrados · promedio $'+fmtMonto(pesosVentas/cantVentas)+'</div>' : '<div class="saldos-sub">Sin ventas este año</div>')+'</div>'+
+    (limiteCategoriaB()>0 ? '<div class="summary-card"><div class="label">Facturado a ARCA (últimos 12 meses)</div><div class="value">$'+fmtMonto(acumuladoFacturado12Meses(STATE.facturas.filter(function(f){return f.ambiente==='produccion';}), fechaHoyISO()))+'</div><div class="saldos-sub">de $'+fmtMonto(limiteCategoriaB())+' de la categoría</div></div>' : '')+
+  '</div>';
+
+  // ---------- Cotización + acciones ----------
+  var barra = '<div class="dolares-barra">'+
+    '<div class="dolares-cotizacion">'+
+      (cot ? 'Binance P2P: venta <b class="mono">$'+fmtMonto(cot)+'</b>'+
+        (STATE.usdtCotizacionActualizada ? ' · '+STATE.usdtCotizacionActualizada.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}) : '')
+        : (STATE.usdtCotizacionCargando ? 'Consultando la cotización…' : 'Sin cotización'))+
+      ' <button type="button" class="icon-btn" data-action="actualizar-cotizacion-usdt" title="Actualizar cotización" aria-label="Actualizar cotización"><i class="bi bi-arrow-clockwise"></i></button>'+
+      (STATE.usdtCotizacionError ? '<div style="color:var(--danger)">'+esc(STATE.usdtCotizacionError)+'</div>' : '')+
+    '</div>'+
+    '<div class="dolares-acciones">'+
+      '<button data-action="abrir-usdt" data-id="ingreso"><i class="bi bi-plus-lg"></i> Ingreso</button>'+
+      '<button data-action="abrir-usdt" data-id="venta"><i class="bi bi-dash-lg"></i> Venta</button>'+
+    '</div>'+
+  '</div>';
+
+  // ---------- Movimientos ----------
   var lista = STATE.usdtMovimientos.slice().sort(function(a,b){ return (b.fecha||'').localeCompare(a.fecha||''); });
   var rows = lista.map(function(u){
     var esVenta = u.tipo==='venta';
+    var cant = Number(u.cantidad)||0;
+    var cotFila = Number(u.cotizacion) || (esVenta && cant && u.montoArs ? u.montoArs/cant : 0);
+    // Venta: pesos que entraron. Ingreso: su valor en pesos como sueldo (referencial, en gris).
+    var pesosHtml = esVenta
+      ? (u.montoArs ? '<span class="ingreso">+'+fmtMonto(u.montoArs)+'</span>' : '—')
+      : (valoresIngreso[u.id] ? '<span class="saldos-sub" title="Valor como sueldo (referencial)">≈ '+fmtMonto(valoresIngreso[u.id])+'</span>' : '—');
     return '<tr>'+
       '<td class="mono" data-label="Fecha">'+esc(fechaISOaDDMM(u.fecha)||u.fecha||'')+'</td>'+
-      '<td data-label="Tipo">'+(esVenta?'<i class="bi bi-arrow-down-circle" style="color:var(--danger)"></i> Venta':'<i class="bi bi-arrow-up-circle" style="color:var(--accent)"></i> Ingreso')+'</td>'+
-      '<td class="num mono" data-label="Cantidad">'+fmtCantidadUsdt(u.cantidad)+'</td>'+
-      '<td class="num mono" data-label="Monto ARS">'+(u.montoArs?fmtMonto(u.montoArs):'—')+'</td>'+
-      '<td class="num mono" data-label="Cotización">'+(u.cotizacion?fmtMonto(u.cotizacion):'—')+'</td>'+
-      '<td data-label="Centro">'+(esVenta?esc(nombreCentro(u.centroId).split(' · ')[0]):'—')+'</td>'+
-      '<td data-label="Categoría">'+(u.categoriaId?esc(nombreCategoria(u.categoriaId)):'—')+'</td>'+
+      '<td data-label="Tipo">'+(esVenta?'<i class="bi bi-arrow-up-right" style="color:var(--danger)"></i> Venta':'<i class="bi bi-arrow-down-left" style="color:var(--accent)"></i> Ingreso')+'</td>'+
+      '<td class="num mono" data-label="USDT"><span class="'+(esVenta?'egreso':'ingreso')+'">'+(esVenta?'−':'+')+fmtCantidadUsdt(cant)+'</span></td>'+
+      '<td class="num mono" data-label="Pesos">'+pesosHtml+'</td>'+
+      '<td class="num mono" data-label="Cotización">'+(esVenta && cotFila ? fmtMonto(cotFila) : '—')+'</td>'+
+      '<td data-label="Cuenta en pesos">'+(esVenta && u.centroId ? renderChip(nombreCentro(u.centroId).split(' · ')[0], colorCentro(u.centroId), colorTextoCentro(u.centroId)) : '')+'</td>'+
       '<td data-label="Detalle">'+esc(u.detalle||'')+'</td>'+
       '<td class="actions-cell"><button class="icon-btn" data-action="edit-usdt" data-id="'+u.id+'" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></button>'+
       '<button class="icon-btn icon-btn-danger" data-action="del-usdt" data-id="'+u.id+'" title="Borrar" aria-label="Borrar"><i class="bi bi-trash"></i></button></td>'+
     '</tr>';
   }).join('');
-
-  return ''+
-  '<div class="card">'+
-    '<h2><i class="bi bi-coin"></i> Tenencia de USDT</h2>'+
-    '<div style="font-size:12px;color:var(--ink-soft);margin-top:2px">Registrá acá tus ingresos en USDT y, cuando los vendas, cuánto recibiste en pesos. La venta resta de tu tenencia y crea sola el ingreso en pesos en Movimientos — no hace falta cargarlo dos veces.</div>'+
-  '</div>'+
-  '<div class="summary-cards">'+
-    '<div class="summary-card"><div class="label">Tenencia actual</div><div class="value">'+fmtCantidadUsdt(saldo)+' USDT</div></div>'+
-    '<div class="summary-card">'+
-      '<div class="label">Valor en pesos (Binance P2P)</div>'+
-      (STATE.usdtCotizacionCargando ? '<div class="value" style="font-size:14px;color:var(--ink-soft)">Consultando…</div>'
-        : STATE.usdtCotizacionBid ? '<div class="value">$'+fmtMonto(saldo*STATE.usdtCotizacionBid)+'</div>'
-        : '<div class="value" style="font-size:14px;color:var(--ink-soft)">Sin cotización</div>')+
-      '<div style="font-size:11px;color:var(--ink-soft);margin-top:4px">'+
-        (STATE.usdtCotizacionBid ? 'Cotización de venta: $'+fmtMonto(STATE.usdtCotizacionBid)+' · actualizada a las '+STATE.usdtCotizacionActualizada.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})+' — ' : '')+
-        '<button class="link" data-action="actualizar-cotizacion-usdt" style="padding:0;font-size:11px">↻ Actualizar</button>'+
-        (STATE.usdtCotizacionError ? '<div style="color:var(--danger);margin-top:2px">'+esc(STATE.usdtCotizacionError)+'</div>' : '')+
-      '</div>'+
-    '</div>'+
-    (limiteCategoriaB()>0 ? '<div class="summary-card"><div class="label">Facturado a ARCA (últimos 12 meses)</div><div class="value">$'+fmtMonto(acumuladoFacturado12Meses(STATE.facturas.filter(function(f){return f.ambiente==='produccion';}), fechaHoyISO()))+' / $'+fmtMonto(limiteCategoriaB())+'</div></div>' : '')+
-  '</div>'+
-  formHtml+
-  '<div class="card">'+
-    '<h3>Movimientos ('+lista.length+')</h3>'+
-    (lista.length ? '<table class="table tabla-movil"><thead><tr><th>Fecha</th><th>Tipo</th><th class="num">Cantidad</th><th class="num">Monto ARS</th><th class="num">Cotización</th><th>Centro</th><th>Categoría</th><th>Detalle</th><th></th></tr></thead><tbody>'+rows+'</tbody></table>' : '<div class="empty">Todavía no cargaste ningún movimiento de USDT.</div>')+
+  var tabla = '<div class="card">'+
+    '<h3>Movimientos de USDT ('+lista.length+')</h3>'+
+    (lista.length ? '<table class="table tabla-movil"><thead><tr><th>Fecha</th><th>Tipo</th><th class="num">USDT</th><th class="num">Pesos</th><th class="num">Cotización</th><th>Cuenta en pesos</th><th>Detalle</th><th></th></tr></thead><tbody>'+rows+'</tbody></table>'
+      : '<div class="empty">Todavía no cargaste ningún movimiento de USDT.</div>')+
   '</div>';
+
+  var destinoVenta = destinoVentaUsdt();
+  var comoFunciona = '<details class="saldos-como"><summary><i class="bi bi-info-circle"></i> ¿Cómo funciona?</summary>'+
+    '<div>Cargá acá los USDT que entran y, cuando los vendas, cuántos pesos cobraste. '+
+    '<b>Ingreso:</b> cuenta como Sueldo en Resumen y Flujo de Caja, valuado a la cotización a la que después se vendió (o a la de hoy, si todavía no se vendió); si le cargás un valor en pesos, se usa ese. No crea ningún movimiento en pesos. '+
+    '<b>Venta:</b> resta de la tenencia y crea sola el ingreso en pesos en Movimientos, en la cuenta que elijas'+(destinoVenta ? ' y con la categoría '+esc(destinoVenta.etiqueta) : '')+', sin volver a contarlo como sueldo.</div></details>';
+
+  return kpis + barra + tabla + comoFunciona;
 }
 
 // ===================== EVENTOS =====================
@@ -4536,7 +4563,7 @@ function bindEvents(){
   document.querySelectorAll('.tab').forEach(function(t){
     t.addEventListener('click', function(){
       var tabId = t.getAttribute('data-tab');
-      STATE.activeTab = tabId; STATE.editing = null; STATE.movDraft = null; STATE.usdtDraft = null; STATE.usdtFormMsg = null; STATE.usdtIngresoOpcionalesAbierto = false; STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = false; STATE.nuevoMovAbierto = false; STATE.menuMovilAbierto = false; STATE.multiSelectAbierto = null; STATE.bulkEditMovAbierto = false; STATE.movSeleccionados = [];
+      STATE.activeTab = tabId; STATE.editing = null; STATE.movDraft = null; STATE.usdtDraft = null; STATE.usdtFormMsg = null; STATE.usdtIngresoOpcionalesAbierto = false; STATE.usdtFormAbierto = false; STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = false; STATE.nuevoMovAbierto = false; STATE.menuMovilAbierto = false; STATE.multiSelectAbierto = null; STATE.bulkEditMovAbierto = false; STATE.movSeleccionados = [];
       render();
       // Primera vez que se entra a USDT (o a Resumen/Saldos/Flujo, que valúan a la cotización de hoy el USDT de
       // sueldo todavía sin vender) en esta sesión: traer la cotización sola, sin que haya que tocar "Actualizar".
@@ -5016,7 +5043,7 @@ async function handleAction(action, id){
     STATE.editing = null; STATE.nuevoMovAbierto = false; STATE.movDraftCentroDestinoId = '';
     STATE.comboAbierto = null; STATE.comboBusqueda = '';
     STATE.bulkEditMovAbierto = false; STATE.bulkEditMovMsg = null;
-    STATE.usdtFormMsg = null; STATE.movFieldErrors = null;
+    STATE.usdtFormMsg = null; STATE.movFieldErrors = null; STATE.usdtFormAbierto = false; STATE.usdtIngresoOpcionalesAbierto = false;
     STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = false;
     render(); return;
   }
@@ -6162,7 +6189,13 @@ async function handleAction(action, id){
     STATE.usdtDraft = draftCot;
     render(); return;
   }
-  if(action==='edit-usdt'){ STATE.editing = {type:'usdt', id:id}; STATE.usdtFormMsg = null; render(); return; }
+  if(action==='edit-usdt'){ STATE.editing = {type:'usdt', id:id}; STATE.usdtFormMsg = null; STATE.usdtFormAbierto = false; render(); return; }
+  // '+ Ingreso' / '− Venta': abre el formulario (modal) con el tipo ya elegido.
+  if(action==='abrir-usdt'){
+    STATE.editing = null; STATE.usdtFormMsg = null; STATE.usdtFormAbierto = true; STATE.usdtIngresoOpcionalesAbierto = false;
+    STATE.usdtDraft = {tipo: id==='venta' ? 'venta' : 'ingreso', fecha:fechaHoyISO(), cantidad:'', detalle:'', montoArs:'', centroId:'', categoriaId:'', subcategoriaId:''};
+    render(); return;
+  }
   if(action==='toggle-usdt-opcionales'){
     var draftOpc = getUsdtFormValues();
     STATE.usdtDraft = draftOpc;
@@ -6197,7 +6230,7 @@ async function handleAction(action, id){
     }
     var esVentaU = vU.tipo === 'venta';
     if(esVentaU && (!vU.montoArs || parseFloat(vU.montoArs)<=0 || !vU.centroId || !vU.categoriaId)){
-      STATE.usdtFormMsg = 'Para una venta completá también: monto en pesos recibido, Centro de Costo y Categoría.';
+      STATE.usdtFormMsg = 'Para una venta completá también: pesos cobrados, cuenta en pesos y Categoría.';
       render(); return;
     }
     STATE.usdtFormMsg = null; STATE.dbError = null;
@@ -6268,6 +6301,7 @@ async function handleAction(action, id){
       STATE.editing = null;
       STATE.usdtDraft = null;
       STATE.usdtIngresoOpcionalesAbierto = false;
+      STATE.usdtFormAbierto = false;
     }catch(e){ STATE.dbError = 'No se pudo guardar el movimiento de USDT: '+(e.message||e); }
     render(); return;
   }
