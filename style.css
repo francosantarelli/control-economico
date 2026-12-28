@@ -413,6 +413,13 @@ button.saldo-fila.activa .saldo-fila-nombre{ color:var(--accent); font-weight:50
 .dolares-tabla-head{ display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
 .dolares-filtros{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .dolares-filtros select{ font-size:12px; padding:5px 8px; width:auto; }
+/* Flujo de Caja: configuración como frase con dos selectores chicos */
+.flujo-config{ display:flex; gap:18px; flex-wrap:wrap; font-size:13px; color:var(--ink-soft); }
+.flujo-config label{ display:flex; align-items:center; gap:6px; font-weight:400; }
+.flujo-config select{ font-size:13px; padding:5px 8px; width:auto; }
+.flujo-proy-total{ font-size:13px; color:var(--ink-soft); }
+.flujo-proy-total b{ font-size:16px; }
+tr.deuda-cancelada td{ color:var(--ink-soft); }
 .entidad-logo-wrap{ background:#fff; border-radius:6px; padding:4px 6px; display:inline-flex; align-items:center; flex-shrink:0; }
 .entidad-logo{ height:24px; width:auto; max-width:84px; object-fit:contain; }
 

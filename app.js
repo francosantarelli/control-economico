@@ -19,7 +19,7 @@ var STATE = { centros: [], categorias: [], subcategorias: [], movimientos: [], v
   menuUsuarioAbierto:false, usdtFormMsg:null, usdtDraft:null, usdtIngresoOpcionalesAbierto:false, usdtFormAbierto:false,
   usdtCotizacionBid:null, usdtCotizacionActualizada:null, usdtCotizacionError:null, usdtCotizacionCargando:false,
   dolaresDraft:null, dolaresFormMsg:null, dolaresFormAbierto:false, dolaresFiltroCentro:'', dolaresFiltroTipo:'', dolarBlueCompra:null, dolarBlueVenta:null, dolarBlueActualizada:null, dolarBlueError:null, dolarBlueCargando:false,
-  deudaFormMsg:null, flujoVentana:'6m', flujoHorizonte:12, filtrosMovAbiertos:false };
+  deudaFormMsg:null, deudaFormAbierto:false, flujoVentana:'6m', flujoHorizonte:12, filtrosMovAbiertos:false };
 var MOV_PAGE_SIZE = 50;
 var REGLAS_PAGE_SIZE = 15;
 // Cantidad de registros por página elegible desde el paginador; se recuerda en el navegador.
@@ -3910,62 +3910,66 @@ function simularProyeccionFlujo(ahorroPromedio, horizonteMeses){
 }
 // Gráfico de línea simple (una serie), con eje de referencia en cero: para visualizar cómo
 // evoluciona el ahorro acumulado proyectado, que puede ir de negativo a positivo.
+// Gráfico de línea (área) para la proyección: ocupa todo el ancho, el eje vertical va de min(0, mínimo)
+// a max(0, máximo) con líneas guía y montos abreviados, y marca el cero.
 function lineChart(meses, valores, width, height){
   if(!meses.length) return '<div class="empty">No hay meses para proyectar.</div>';
-  var padding = 34;
-  var chartW = width - padding*2;
-  var chartH = height - padding*2;
-  var maxAbs = 1;
-  valores.forEach(function(v){ maxAbs = Math.max(maxAbs, Math.abs(v)); });
+  var padL = 64, padR = 16, padT = 14, padB = 30;
+  var chartW = width - padL - padR, chartH = height - padT - padB;
+  var maxV = Math.max(0, Math.max.apply(null, valores)), minV = Math.min(0, Math.min.apply(null, valores));
+  if(maxV === minV) maxV = minV + 1;
   var n = meses.length;
-  var zeroY = padding + chartH/2;
   var stepX = n>1 ? chartW/(n-1) : 0;
-  var puntos = valores.map(function(v,i){
-    var x = padding + (n>1 ? i*stepX : chartW/2);
-    var y = zeroY - (v/maxAbs)*(chartH/2);
-    return {x:x, y:y, v:v};
+  function xDe(i){ return padL + (n>1 ? i*stepX : chartW/2); }
+  function yDe(v){ return padT + (maxV - v)/(maxV - minV)*chartH; }
+  var svg = '';
+  // Líneas guía: 4 divisiones entre el mínimo y el máximo
+  for(var k=0;k<=4;k++){
+    var v = minV + (maxV-minV)*k/4, y = yDe(v);
+    svg += '<line x1="'+padL+'" y1="'+y.toFixed(1)+'" x2="'+(width-padR)+'" y2="'+y.toFixed(1)+'" stroke-width="1" style="stroke:var(--rule)"></line>'+
+      '<text x="'+(padL-8)+'" y="'+(y+3.5).toFixed(1)+'" font-size="11" text-anchor="end" style="fill:var(--ink-soft)">'+esc(fmtMontoCompacto(v))+'</text>';
+  }
+  var y0 = yDe(0);
+  if(minV < 0) svg += '<line x1="'+padL+'" y1="'+y0.toFixed(1)+'" x2="'+(width-padR)+'" y2="'+y0.toFixed(1)+'" stroke-width="1" stroke-dasharray="3 3" style="stroke:var(--chart-axis)"></line>';
+  var puntos = valores.map(function(val,i){ return {x:xDe(i), y:yDe(val), v:val}; });
+  var linea = puntos.map(function(p,i){ return (i===0?'M':'L')+p.x.toFixed(1)+' '+p.y.toFixed(1); }).join(' ');
+  var area = linea+' L'+puntos[puntos.length-1].x.toFixed(1)+' '+y0.toFixed(1)+' L'+puntos[0].x.toFixed(1)+' '+y0.toFixed(1)+' Z';
+  svg += '<path d="'+area+'" style="fill:var(--accent);opacity:.12"></path>';
+  svg += '<path d="'+linea+'" fill="none" stroke-width="2.5" stroke-linejoin="round" style="stroke:var(--accent)"></path>';
+  puntos.forEach(function(p, i){
+    svg += '<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="3.5" style="fill:var(--'+(p.v>=0?'accent':'danger')+')"><title>'+esc(mesLabelCorto(meses[i]))+': '+fmtMonto(p.v)+'</title></circle>';
   });
-  var pathD = puntos.map(function(p,i){ return (i===0?'M':'L')+p.x.toFixed(1)+' '+p.y.toFixed(1); }).join(' ');
-  var svg = '<line x1="'+padding+'" y1="'+zeroY+'" x2="'+(width-padding)+'" y2="'+zeroY+'" stroke-width="1" stroke-dasharray="3 3" style="stroke:var(--chart-axis)"></line>';
-  svg += '<path d="'+pathD+'" fill="none" stroke-width="2" style="stroke:var(--accent)"></path>';
-  puntos.forEach(function(p){ svg += '<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="3.5" style="fill:var(--'+(p.v>=0?'accent':'danger')+')"></circle>'; });
+  // Etiquetas de meses: si son muchos, una de cada dos
+  var salto = n > 14 ? 2 : 1;
   meses.forEach(function(m,i){
-    var x = padding + (n>1 ? i*stepX : chartW/2);
-    svg += '<text x="'+x+'" y="'+(height-12)+'" font-size="10" text-anchor="middle" style="fill:var(--ink-soft)">'+esc(mesLabelCorto(m))+'</text>';
+    if(i % salto && i !== n-1) return;
+    svg += '<text x="'+xDe(i).toFixed(1)+'" y="'+(height-10)+'" font-size="11" text-anchor="middle" style="fill:var(--ink-soft)">'+esc(mesLabelCorto(m))+'</text>';
   });
-  return '<svg viewBox="0 0 '+width+' '+height+'" width="100%" height="'+height+'" preserveAspectRatio="xMidYMid meet">'+svg+'</svg>';
+  return '<svg class="grafico-proyeccion" viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block">'+svg+'</svg>';
 }
 function campoDeuda(d){
   return '<div class="field"><label>Concepto</label><input type="text" id="f-deuda-concepto" value="'+esc(d.concepto)+'" style="width:220px" placeholder="Ej: Préstamo personal Banco X"></div>'+
     '<div class="field"><label>Saldo pendiente</label><input type="number" step="0.01" id="f-deuda-saldo" value="'+esc(d.saldoPendiente)+'" style="width:150px"></div>'+
     '<div class="field"><label>Cuota mensual</label><input type="number" step="0.01" id="f-deuda-cuota" value="'+esc(d.cuotaMensual)+'" style="width:150px"></div>'+
-    '<div class="field"><label>Centro de Costo (opcional)</label><select id="f-deuda-centro"><option value="">(sin asignar)</option>'+
+    '<div class="field"><label>Cuenta desde la que se paga (opcional)</label><select id="f-deuda-centro"><option value="">(sin asignar)</option>'+
       centrosOrdenados().map(function(c){ return '<option value="'+c.id+'" '+(d.centroId===c.id?'selected':'')+'>'+esc(c.codigo)+' · '+esc(c.nombre)+'</option>'; }).join('') +
     '</select></div>';
 }
 function renderFlujoCaja(){
   var editing = STATE.editing && STATE.editing.type==='deuda' ? STATE.deudas.find(function(x){return x.id===STATE.editing.id;}) : null;
 
-  if(editing){
+  // Alta ("+ Deuda") y edición en el mismo modal.
+  if(editing || STATE.deudaFormAbierto){
     MODAL_HTML = '<div class="modal-overlay" data-modal-backdrop="edit"><div class="modal-card">'+
-      '<h2>Editar deuda</h2>'+
+      '<h2>'+(editing?'Editar deuda':'Nueva deuda')+'</h2>'+
       (STATE.deudaFormMsg ? '<div class="msg err">'+esc(STATE.deudaFormMsg)+'</div>' : '')+
-      '<div class="fields-row">'+ campoDeuda(editing) +'</div>'+
+      '<div class="fields-row">'+ campoDeuda(editing || {concepto:'', saldoPendiente:'', cuotaMensual:'', centroId:''}) +'</div>'+
       '<div class="fields-row" style="margin-top:14px">'+
-        '<button data-action="save-deuda" data-id="'+editing.id+'">Guardar cambios</button>'+
+        '<button data-action="save-deuda" data-id="'+(editing?editing.id:'')+'">'+(editing?'Guardar cambios':'Agregar')+'</button>'+
         '<button class="secondary" data-action="cancel-edit">Cancelar</button>'+
       '</div>'+
     '</div></div>';
   }
-
-  var formNuevaDeuda = editing ? '' : ''+
-  '<div class="card">'+
-    '<h2>Nueva deuda</h2>'+
-    (STATE.deudaFormMsg ? '<div class="msg err">'+esc(STATE.deudaFormMsg)+'</div>' : '')+
-    '<div class="fields-row">'+ campoDeuda({concepto:'', saldoPendiente:'', cuotaMensual:'', centroId:''}) +
-      '<button data-action="save-deuda" data-id="">Agregar</button>'+
-    '</div>'+
-  '</div>';
 
   var ventana = STATE.flujoVentana || '6m';
   var horizonte = STATE.flujoHorizonte || 12;
@@ -3990,35 +3994,42 @@ function renderFlujoCaja(){
   var mesesProy = proyeccion.map(function(f){ return f.mes; });
   var valoresAcumulado = proyeccion.map(function(f){ return f.acumulado; });
 
-  var configHtml = '<div class="card">'+
-    '<h3>Configuración</h3>'+
-    '<div class="fields-row">'+
-      '<div class="field"><label>Ventana histórica para el promedio</label><select id="fc-ventana">'+
-        '<option value="3m" '+(ventana==='3m'?'selected':'')+'>Últimos 3 meses cerrados</option>'+
-        '<option value="6m" '+(ventana==='6m'?'selected':'')+'>Últimos 6 meses cerrados</option>'+
-        '<option value="12m" '+(ventana==='12m'?'selected':'')+'>Últimos 12 meses cerrados</option>'+
-        '<option value="todo" '+(ventana==='todo'?'selected':'')+'>Todo el histórico</option>'+
-      '</select></div>'+
-      '<div class="field"><label>Meses a proyectar</label><select id="fc-horizonte">'+
+  // ---------- Configuración: dos selectores chicos en una línea ----------
+  var configHtml = '<div class="dolares-barra">'+
+    '<div class="flujo-config">'+
+      '<label>Promedio de <select id="fc-ventana">'+
+        '<option value="3m" '+(ventana==='3m'?'selected':'')+'>los últimos 3 meses cerrados</option>'+
+        '<option value="6m" '+(ventana==='6m'?'selected':'')+'>los últimos 6 meses cerrados</option>'+
+        '<option value="12m" '+(ventana==='12m'?'selected':'')+'>los últimos 12 meses cerrados</option>'+
+        '<option value="todo" '+(ventana==='todo'?'selected':'')+'>todo el histórico</option>'+
+      '</select></label>'+
+      '<label>Proyectar <select id="fc-horizonte">'+
         '<option value="6" '+(horizonte===6?'selected':'')+'>6 meses</option>'+
         '<option value="12" '+(horizonte===12?'selected':'')+'>12 meses</option>'+
         '<option value="24" '+(horizonte===24?'selected':'')+'>24 meses</option>'+
-      '</select></div>'+
+      '</select></label>'+
     '</div>'+
   '</div>';
 
-  var summaryHtml = '<div class="summary-cards">'+
-    '<div class="summary-card"><div class="label">Capacidad de ahorro promedio / mes</div><div class="value '+(ahorroPromedio>=0?'ingreso':'egreso')+'">'+(cap?fmtMonto(ahorroPromedio):'—')+'</div></div>'+
-    '<div class="summary-card"><div class="label">Inversión en '+esc(etiquetaInversion())+' promedio / mes</div><div class="value">'+(cap?fmtMonto(cap.inversionPromedio):'—')+'</div></div>'+
+  // ---------- Indicadores ----------
+  var periodoProm = cap && cap.meses.length ? (cap.meses.length===1 ? mesLabelCorto(cap.meses[0]) : mesLabelCorto(cap.meses[0])+' a '+mesLabelCorto(cap.meses[cap.meses.length-1])) : '';
+  var summaryHtml = '<div class="saldos-kpis">'+
+    '<div class="summary-card"><div class="label">Capacidad de ahorro / mes</div><div class="value '+(ahorroPromedio>=0?'ingreso':'egreso')+'">'+(cap?fmtMonto(ahorroPromedio):'—')+'</div>'+
+      '<div class="saldos-sub">'+(cap ? 'promedio de '+esc(periodoProm) : 'Sin meses cerrados todavía')+'</div></div>'+
+    '<div class="summary-card"><div class="label">Inversión en '+esc(etiquetaInversion())+' / mes</div><div class="value">'+(cap?fmtMonto(cap.inversionPromedio):'—')+'</div>'+
+      '<div class="saldos-sub">aparte de la capacidad de ahorro</div></div>'+
     '<div class="summary-card"><div class="label">Saldo actual total</div><div class="value">'+fmtMonto(saldos.totalGeneral + saldoUsdArs + saldoUsdtArs)+'</div>'+
-      (detalleSaldoTotal.length ? '<div style="font-size:11px;color:var(--ink-soft);margin-top:2px">Pesos '+fmtMonto(saldos.totalGeneral)+' + '+detalleSaldoTotal.join(' + ')+'</div>' : '')+
+      (detalleSaldoTotal.length ? '<div class="saldos-sub">Pesos '+fmtMonto(saldos.totalGeneral)+' + '+detalleSaldoTotal.join(' + ')+'</div>' : '')+
     '</div>'+
-    '<div class="summary-card"><div class="label">Cuotas de deudas activas / mes</div><div class="value egreso">'+fmtMonto(totalCuotasActivas)+'</div></div>'+
-    '<div class="summary-card"><div class="label">Margen libre / mes</div><div class="value '+(margen>=0?'ingreso':'egreso')+'">'+fmtMonto(margen)+'</div></div>'+
+    '<div class="summary-card"><div class="label">Cuotas de deudas / mes</div><div class="value'+(totalCuotasActivas?' egreso':'')+'">'+fmtMonto(totalCuotasActivas)+'</div>'+
+      '<div class="saldos-sub">'+(deudasActivas.length ? deudasActivas.length+' deuda'+(deudasActivas.length===1?'':'s')+' activa'+(deudasActivas.length===1?'':'s') : 'Sin deudas activas')+'</div></div>'+
+    '<div class="summary-card"><div class="label">Margen libre / mes</div><div class="value '+(margen>=0?'ingreso':'egreso')+'">'+fmtMonto(margen)+'</div>'+
+      '<div class="saldos-sub">ahorro menos cuotas</div></div>'+
   '</div>'+
-  (cap ? '<div style="font-size:11px;color:var(--ink-soft);margin:-10px 0 18px">Promedio calculado sobre '+cap.meses.length+' mes(es) cerrados: '+cap.meses.map(mesLabelCorto).join(', ')+'. Sueldo menos gastos corrientes, sin contar TEC ni '+esc(etiquetaInversion())+': las categorías de tipo Inversión se muestran aparte (a diferencia del Saldo de Resumen, que sí las resta). Los gastos en dólares se suman a los gastos, pasados a pesos al blue.</div>' : '<div class="empty" style="margin:-6px 0 18px">Todavía no hay ningún mes cerrado con movimientos cargados para calcular un promedio (el mes en curso no cuenta).</div>')+
+  (cap ? '' : '<div class="empty" style="margin:-6px 0 18px">Todavía no hay ningún mes cerrado con movimientos cargados para calcular un promedio (el mes en curso no cuenta).</div>')+
   (cap && margen<0 ? '<div class="msg err" style="margin:-6px 0 18px">Las cuotas de las deudas activas superan la capacidad de ahorro promedio: con el ritmo actual no alcanzan para cubrirlas todas.</div>' : '');
 
+  // ---------- Deudas ----------
   var lista = STATE.deudas.slice().sort(function(a,b){
     var pa = a.estado==='cancelada' ? 1 : 0, pb = b.estado==='cancelada' ? 1 : 0;
     return pa-pb || (a.concepto||'').localeCompare(b.concepto||'', 'es', {sensitivity:'base'});
@@ -4026,29 +4037,30 @@ function renderFlujoCaja(){
   var filas = lista.map(function(d){
     var mesesRest = mesesRestantesDeuda(d);
     var fechaFin = fechaEstimadaCancelacion(d);
-    return '<tr>'+
-      '<td data-label="Concepto">'+esc(d.concepto)+'</td>'+
-      '<td class="num mono egreso" data-label="Saldo pendiente">'+fmtMonto(d.saldoPendiente)+'</td>'+
+    var cancelada = d.estado==='cancelada';
+    return '<tr'+(cancelada?' class="deuda-cancelada"':'')+'>'+
+      '<td data-label="Concepto">'+esc(d.concepto)+(cancelada?' <span class="venc-badge">Cancelada</span>':'')+'</td>'+
+      '<td class="num mono'+(cancelada?'':' egreso')+'" data-label="Saldo pendiente">'+fmtMonto(d.saldoPendiente)+'</td>'+
       '<td class="num mono" data-label="Cuota mensual">'+fmtMonto(d.cuotaMensual)+'</td>'+
-      '<td class="mono" data-label="Centro">'+esc(d.centroId?nombreCentro(d.centroId).split(' · ')[0]:'—')+'</td>'+
-      '<td class="mono" data-label="Meses restantes">'+(d.estado==='cancelada'?'Cancelada':(mesesRest===null?'—':mesesRest+' mes(es)'))+'</td>'+
-      '<td class="mono" data-label="Cancelación estimada">'+(d.estado==='cancelada'||!fechaFin?'—':fechaISOaDDMMAAAA(fechaFin))+'</td>'+
+      '<td data-label="Cuenta">'+(d.centroId ? renderChip(nombreCentro(d.centroId).split(' · ')[0], colorCentro(d.centroId), colorTextoCentro(d.centroId)) : '—')+'</td>'+
+      '<td data-label="Termina">'+(cancelada||!fechaFin ? '—' : esc(mesLabelCorto(fechaFin.slice(0,7)))+(mesesRest!==null?' <span class="saldos-sub">('+mesesRest+' mes'+(mesesRest===1?'':'es')+')</span>':''))+'</td>'+
       '<td class="actions-cell">'+
-        (d.estado!=='cancelada' ? '<button class="link" data-action="pagar-cuota-deuda" data-id="'+d.id+'">registrar pago de cuota</button>' : '')+
-        '<button class="link" data-action="toggle-deuda-estado" data-id="'+d.id+'">'+(d.estado==='cancelada'?'reactivar':'marcar cancelada')+'</button>'+
-        '<button class="link" data-action="edit-deuda" data-id="'+d.id+'">editar</button>'+
-        '<button class="link" data-action="del-deuda" data-id="'+d.id+'">borrar</button>'+
+        (!cancelada ? '<button class="secondary venc-pagar" data-action="pagar-cuota-deuda" data-id="'+d.id+'" title="Registrar el pago de una cuota (baja el saldo pendiente)"><i class="bi bi-check2"></i> Pagar cuota</button>' : '')+
+        '<button class="icon-btn" data-action="toggle-deuda-estado" data-id="'+d.id+'" title="'+(cancelada?'Reactivar':'Marcar cancelada')+'" aria-label="'+(cancelada?'Reactivar':'Marcar cancelada')+'"><i class="bi '+(cancelada?'bi-arrow-counterclockwise':'bi-check2-circle')+'"></i></button>'+
+        '<button class="icon-btn" data-action="edit-deuda" data-id="'+d.id+'" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></button>'+
+        '<button class="icon-btn icon-btn-danger" data-action="del-deuda" data-id="'+d.id+'" title="Borrar" aria-label="Borrar"><i class="bi bi-trash"></i></button>'+
       '</td>'+
     '</tr>';
   }).join('');
-  var tablaDeudasHtml = '<div class="card"><h3>Deudas ('+lista.length+')</h3>'+
-    (lista.length ? '<div style="overflow-x:auto"><table class="table tabla-movil"><thead><tr><th>Concepto</th><th class="num">Saldo pendiente</th><th class="num">Cuota mensual</th><th>Centro</th><th>Meses restantes</th><th>Cancelación estimada</th><th></th></tr></thead><tbody>'+filas+'</tbody></table></div>' : '<div class="empty">Todavía no cargaste ninguna deuda.</div>')+
+  var tablaDeudasHtml = '<div class="card">'+
+    '<div class="dolares-tabla-head"><h3 style="margin-bottom:0">Deudas ('+lista.length+')</h3>'+
+      '<button data-action="abrir-deuda"><i class="bi bi-plus-lg"></i> Deuda</button></div>'+
+    (lista.length ? '<div style="overflow-x:auto"><table class="table tabla-movil"><thead><tr><th>Concepto</th><th class="num">Saldo pendiente</th><th class="num">Cuota mensual</th><th>Cuenta</th><th>Termina</th><th></th></tr></thead><tbody>'+filas+'</tbody></table></div>' : '<div class="empty">Todavía no cargaste ninguna deuda.</div>')+
   '</div>';
 
-  // "Ahorro base" es la misma capacidad de ahorro promedio en las N filas (no varía mes a mes, a
-  // diferencia de "Cuotas deudas" que sí baja a medida que se van terminando de pagar) — repetirla
-  // en cada fila de la tabla era puro ruido. Se muestra una sola vez, arriba, como supuesto de la
-  // proyección, y la tabla queda solo con lo que efectivamente cambia mes a mes.
+  // ---------- Proyección ----------
+  // La capacidad de ahorro es la misma todos los meses (solo cambian las cuotas a medida que las deudas
+  // terminan), así que el detalle mes a mes queda plegado debajo del gráfico.
   var filasProy = proyeccion.map(function(f){
     return '<tr>'+
       '<td data-label="Mes">'+esc(mesLabelCorto(f.mes))+'</td>'+
@@ -4057,15 +4069,21 @@ function renderFlujoCaja(){
       '<td class="num mono '+(f.acumulado>=0?'ingreso':'egreso')+'" style="font-weight:600" data-label="Acumulado">'+fmtMonto(f.acumulado)+'</td>'+
     '</tr>';
   }).join('');
+  var finalProy = proyeccion.length ? proyeccion[proyeccion.length-1] : null;
   var proyeccionHtml = '<div class="card">'+
-    '<h3>Proyección de ahorro acumulado (próximos '+horizonte+' meses)</h3>'+
-    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Arranca en $0 y acumula cada mes la capacidad de ahorro promedio menos las cuotas de las deudas activas (que se dan de baja solas cuando terminan de pagarse). No incluye vencimientos ni cuotas de tarjeta ya cargados con fecha futura — esos compromisos puntuales se ven en la pestaña Vencimientos.</div>'+
-    (cap ? '<div style="font-size:12px;color:var(--ink-soft);margin-bottom:10px">Ahorro base supuesto: <span class="mono" style="color:var(--ink);font-weight:600">'+fmtMonto(ahorroPromedio)+'</span> / mes en las '+horizonte+' filas de abajo.</div>' : '')+
-    (cap ? lineChart(mesesProy, valoresAcumulado, 640, 220) : '<div class="empty">Cargá al menos un mes cerrado de movimientos para poder proyectar.</div>')+
-    (cap ? '<div style="overflow-x:auto;margin-top:14px"><table class="table tabla-movil"><thead><tr><th>Mes</th><th class="num">Cuotas deudas</th><th class="num">Ahorro neto</th><th class="num">Acumulado</th></tr></thead><tbody>'+filasProy+'</tbody></table></div>' : '')+
+    '<div class="dolares-tabla-head"><h3 style="margin-bottom:0">Ahorro acumulado proyectado</h3>'+
+      (finalProy ? '<div class="flujo-proy-total">En '+horizonte+' meses: <b class="mono '+(finalProy.acumulado>=0?'ingreso':'egreso')+'">'+fmtMonto(finalProy.acumulado)+'</b></div>' : '')+
+    '</div>'+
+    (cap ? lineChart(mesesProy, valoresAcumulado, 1000, 260) : '<div class="empty">Cargá al menos un mes cerrado de movimientos para poder proyectar.</div>')+
+    (cap ? '<details class="saldos-como" style="margin-top:8px"><summary>Ver mes por mes</summary>'+
+      '<div style="overflow-x:auto;max-width:none"><table class="table tabla-movil"><thead><tr><th>Mes</th><th class="num">Cuotas deudas</th><th class="num">Ahorro neto</th><th class="num">Acumulado</th></tr></thead><tbody>'+filasProy+'</tbody></table></div></details>' : '')+
   '</div>';
 
-  return configHtml + summaryHtml + formNuevaDeuda + tablaDeudasHtml + proyeccionHtml;
+  var comoSeCalcula = '<details class="saldos-como"><summary><i class="bi bi-info-circle"></i> ¿Cómo se calcula?</summary>'+
+    '<div><b>Capacidad de ahorro:</b> sueldo menos gastos corrientes, promediado sobre los meses cerrados elegidos (el mes en curso no cuenta)'+(cap ? ': '+cap.meses.map(mesLabelCorto).join(', ') : '')+'. No cuenta TEC ni '+esc(etiquetaInversion())+': las categorías de tipo Inversión se muestran aparte (a diferencia del Saldo de Resumen, que sí las resta). Los gastos en dólares se suman, pasados a pesos al blue. '+
+    '<b>Proyección:</b> arranca en $0 y acumula cada mes la capacidad de ahorro menos las cuotas de las deudas activas, que dejan de contar cuando terminan de pagarse. No incluye vencimientos ni cuotas de tarjeta ya cargadas: esos se ven en Vencimientos.</div></details>';
+
+  return configHtml + summaryHtml + tablaDeudasHtml + proyeccionHtml + comoSeCalcula;
 }
 
 // ===================== DÓLARES (tenencia en USD por Centro de Costo + compras/ventas) =====================
@@ -4593,7 +4611,7 @@ function bindEvents(){
   document.querySelectorAll('.tab').forEach(function(t){
     t.addEventListener('click', function(){
       var tabId = t.getAttribute('data-tab');
-      STATE.activeTab = tabId; STATE.editing = null; STATE.movDraft = null; STATE.usdtDraft = null; STATE.usdtFormMsg = null; STATE.usdtIngresoOpcionalesAbierto = false; STATE.usdtFormAbierto = false; STATE.vencFormAbierto = false; STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = false; STATE.nuevoMovAbierto = false; STATE.menuMovilAbierto = false; STATE.multiSelectAbierto = null; STATE.bulkEditMovAbierto = false; STATE.movSeleccionados = [];
+      STATE.activeTab = tabId; STATE.editing = null; STATE.movDraft = null; STATE.usdtDraft = null; STATE.usdtFormMsg = null; STATE.usdtIngresoOpcionalesAbierto = false; STATE.usdtFormAbierto = false; STATE.vencFormAbierto = false; STATE.deudaFormAbierto = false; STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = false; STATE.nuevoMovAbierto = false; STATE.menuMovilAbierto = false; STATE.multiSelectAbierto = null; STATE.bulkEditMovAbierto = false; STATE.movSeleccionados = [];
       render();
       // Primera vez que se entra a USDT (o a Resumen/Saldos/Flujo, que valúan a la cotización de hoy el USDT de
       // sueldo todavía sin vender) en esta sesión: traer la cotización sola, sin que haya que tocar "Actualizar".
@@ -5076,6 +5094,7 @@ async function handleAction(action, id){
     STATE.usdtFormMsg = null; STATE.movFieldErrors = null; STATE.usdtFormAbierto = false; STATE.usdtIngresoOpcionalesAbierto = false;
     STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = false;
     STATE.vencFormAbierto = false; STATE.vencFormMsg = null;
+    STATE.deudaFormAbierto = false; STATE.deudaFormMsg = null;
     render(); return;
   }
   if(action==='abrir-nuevo-mov'){
@@ -5796,7 +5815,8 @@ async function handleAction(action, id){
     }catch(e){ STATE.dbError = 'No se pudo convertir el vencimiento en movimiento: '+(e.message||e); }
     render(); return;
   }
-  if(action==='edit-deuda'){ STATE.editing = {type:'deuda', id:id}; STATE.deudaFormMsg = null; render(); return; }
+  if(action==='edit-deuda'){ STATE.editing = {type:'deuda', id:id}; STATE.deudaFormMsg = null; STATE.deudaFormAbierto = false; render(); return; }
+  if(action==='abrir-deuda'){ STATE.editing = null; STATE.deudaFormMsg = null; STATE.deudaFormAbierto = true; render(); return; }
   if(action==='del-deuda'){
     STATE.confirmState = { message:'¿Borrar esta deuda?', action:'del-deuda-do', id:id };
     render(); return;
@@ -5829,6 +5849,7 @@ async function handleAction(action, id){
         STATE.deudas.push(nuevaD);
       }
       STATE.editing = null;
+      STATE.deudaFormAbierto = false;
     }catch(e){ STATE.dbError = 'No se pudo guardar la deuda: '+(e.message||e); }
     render(); return;
   }

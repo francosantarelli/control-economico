@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { loadApp, mockNow } from './helpers/loadApp.js';
 import { seedBase } from './helpers/fixtures.js';
+import { mockSb } from './helpers/mockSb.js';
 
 describe('Flujo de Caja: capacidad de ahorro promedio', () => {
   it('cuenta el Sueldo (ARS + USDT acreditado) como ingreso, resta el resto neto, deja la Obra aparte y no duplica el Sueldo al venderse el USDT', () => {
@@ -118,6 +119,45 @@ describe('Flujo de Caja: dólares', () => {
     expect(html).toContain('US$ 490,00'); // tenencia: 500 - 10
     expect(html).toContain('590.000,00'); // 100.000 en pesos + 490 USD a $1.000
 
+    restore();
+  });
+});
+
+describe('Flujo de Caja: pantalla', () => {
+  it('"+ Deuda" abre el alta en un modal; al guardar se cierra y la deuda aparece en la tabla', async () => {
+    const win = loadApp();
+    seedBase(win);
+    win.sb = mockSb().client;
+    win.STATE.deudas = [];
+    win.STATE.activeTab = 'flujo';
+    win.render();
+    expect(win.document.getElementById('f-deuda-concepto')).toBeNull();
+    win.document.querySelector('[data-action="abrir-deuda"]').click();
+    expect(win.document.querySelector('.modal-card h2').textContent).toBe('Nueva deuda');
+    win.document.getElementById('f-deuda-concepto').value = 'Préstamo';
+    win.document.getElementById('f-deuda-saldo').value = '300000';
+    win.document.getElementById('f-deuda-cuota').value = '50000';
+    await win.handleAction('save-deuda', '');
+    expect(win.STATE.deudas).toHaveLength(1);
+    expect(win.document.getElementById('f-deuda-concepto')).toBeNull();
+    expect(win.document.getElementById('app').textContent).toContain('Préstamo');
+  });
+
+  it('la proyección muestra el total al final del horizonte y deja el detalle mes a mes plegado', () => {
+    const win = loadApp();
+    const restore = mockNow(win, '2026-04-15T12:00:00');
+    seedBase(win);
+    win.STATE.movimientos = [{ id: 'm1', fecha: '2026-03-10', centroId: 'c-ef', categoriaId: 'cat-suel', proveedor: 'X', ingreso: 100000, egreso: 0 }];
+    win.STATE.deudas = [];
+    win.STATE.flujoVentana = '3m'; win.STATE.flujoHorizonte = 6;
+    win.STATE.activeTab = 'flujo';
+    win.render();
+    const app = win.document.getElementById('app');
+    const promedio = win.capacidadAhorroPromedio('3m').promedio;
+    expect(app.querySelector('.flujo-proy-total').textContent).toContain(win.fmtMonto(promedio * 6));
+    expect(app.querySelector('svg.grafico-proyeccion')).not.toBeNull();
+    const detalle = [...app.querySelectorAll('details')].find(d => d.textContent.includes('Ver mes por mes'));
+    expect(detalle.open).toBe(false);
     restore();
   });
 });
