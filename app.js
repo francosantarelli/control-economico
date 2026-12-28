@@ -3084,93 +3084,136 @@ function logoEntidadHtml(centro){
 }
 function renderSaldos(){
   var s = obtenerSaldos();
-  var filas = s.filas, saldoSinCentro = s.saldoSinCentro;
+  var sUsd = calcularSaldosUsd();
+  var saldoUsdt = calcularSaldoUsdt();
+  var hayUsdt = STATE.usdtMovimientos.length > 0;
+  var hayUsd = sUsd.filas.length > 0 || sUsd.saldoSinCentro !== 0;
+  var blue = STATE.dolarBlueCompra, cotUsdt = STATE.usdtCotizacionBid;
+  var horaCalculo = s.calculadoEn.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
 
-  var horaCalculo = s.calculadoEn.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  // Todo a pesos para el patrimonio y los totales por titular. Si falta una cotización (todavía no
+  // llegó o la API falló), esa moneda queda afuera del equivalente y se avisa debajo del número.
+  var faltaBlue = hayUsd && sUsd.totalGeneral !== 0 && !blue;
+  var faltaUsdt = hayUsdt && saldoUsdt !== 0 && !cotUsdt;
+  function usdAPesos(usd){ return blue ? usd*blue : 0; }
+  var usdtEnPesos = cotUsdt ? saldoUsdt*cotUsdt : 0;
+  var patrimonio = s.totalGeneral + usdAPesos(sUsd.totalGeneral) + usdtEnPesos;
 
-  var cards = ''+
-  '<div class="summary-cards">'+
-    '<div class="summary-card"><div class="label">Saldo total</div><div class="value">'+fmtMonto(s.totalGeneral)+'</div></div>'+
+  var titulares = [
+    {id:'Franco', pesos:s.totalFranco, usd:sUsd.totalFranco, usdt:0, color:'#5B8DB8'},
+    // La billetera USDT no tiene Centro de Costo, pero es de Ana: va en su columna y en su total.
+    {id:'Ana', pesos:s.totalAna, usd:sUsd.totalAna, usdt:hayUsdt?saldoUsdt:0, color:'#E3B34C'},
+    // Lo que no tiene CC no se suma a Otros (se avisa aparte), pero sí al patrimonio.
+    {id:'Otros', pesos:s.totalOtros - s.saldoSinCentro, usd:sUsd.totalOtros - sUsd.saldoSinCentro, usdt:0, color:'#A3A9A6'}
+  ];
+  titulares.forEach(function(t){
+    t.filasPesos = s.filas.filter(function(f){ return f.titular===t.id; });
+    t.filasUsd = sUsd.filas.filter(function(f){ return f.titular===t.id; });
+    t.equivalente = t.pesos + usdAPesos(t.usd) + (t.usdt ? usdtEnPesos : 0);
+  });
+  titulares = titulares.filter(function(t){ return t.filasPesos.length || t.filasUsd.length || (t.id==='Ana' && hayUsdt); });
+
+  function pct(v){ return patrimonio > 0 ? Math.round(Math.max(0,v)/patrimonio*100) : 0; }
+  function claseSigno(v){ return v < 0 ? ' egreso' : ''; }
+
+  // ---------- Indicadores ----------
+  var notasFaltan = [];
+  if(faltaBlue) notasFaltan.push('dólares');
+  if(faltaUsdt) notasFaltan.push('USDT');
+  var hayComposicion = patrimonio > 0 && titulares.length > 1;
+  var kpis = '<div class="saldos-kpis">'+
+    '<div class="summary-card saldos-kpi-hero">'+
+      '<div class="label">Patrimonio total <span class="saldos-sub">· en pesos, a cotización de hoy</span></div>'+
+      '<div class="value'+claseSigno(patrimonio)+'">'+fmtMonto(patrimonio)+'</div>'+
+      (notasFaltan.length ? '<div class="saldos-sub">Sin contar '+notasFaltan.join(' ni ')+': falta la cotización.</div>' : '')+
+      (hayComposicion ? '<div class="saldos-composicion">'+titulares.map(function(t){
+          return '<span style="width:'+(Math.max(0,t.equivalente)/patrimonio*100).toFixed(2)+'%;background:'+t.color+'" title="'+esc(t.id)+' '+pct(t.equivalente)+'%"></span>';
+        }).join('')+'</div>'+
+        '<div class="saldos-composicion-ref">'+titulares.map(function(t){
+          return '<span><i style="background:'+t.color+'"></i>'+esc(t.id)+' '+pct(t.equivalente)+'%</span>';
+        }).join('')+'</div>' : '')+
+    '</div>'+
+    '<div class="summary-card"><div class="label">Pesos</div><div class="value'+claseSigno(s.totalGeneral)+'">'+fmtMonto(s.totalGeneral)+'</div>'+
+      (patrimonio > 0 && (hayUsd || hayUsdt) ? '<div class="saldos-sub">'+pct(s.totalGeneral)+'% del patrimonio</div>' : '')+'</div>'+
+    (hayUsd ? '<div class="summary-card"><div class="label">Dólares</div><div class="value'+claseSigno(sUsd.totalGeneral)+'">'+fmtUsd(sUsd.totalGeneral)+'</div>'+
+      '<div class="saldos-sub">'+(blue ? '≈ $'+fmtMonto(sUsd.totalGeneral*blue)+' · blue $'+fmtMonto(blue) : 'Cotización del blue no disponible')+'</div></div>' : '')+
+    (hayUsdt ? '<div class="summary-card"><div class="label">USDT</div><div class="value'+claseSigno(saldoUsdt)+'">'+fmtCantidadUsdt(saldoUsdt)+' USDT</div>'+
+      '<div class="saldos-sub">'+(cotUsdt ? '≈ $'+fmtMonto(usdtEnPesos)+' · a $'+fmtMonto(cotUsdt) : 'Cotización no disponible')+'</div></div>' : '')+
   '</div>';
 
-  function grupoSaldos(titulo, total, filasGrupo, extraHtml){
-    if(!filasGrupo.length && !extraHtml) return '';
-    var items = filasGrupo.map(function(f){
-      return '<div class="saldo-item">'+
-        '<div class="saldo-item-encabezado">'+
-          '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1">'+renderChip(f.codigo, colorCentro(f.id), colorTextoCentro(f.id))+'<span class="saldo-item-nombre"> · '+esc(f.nombre)+'</span></div>'+
-          '<div style="display:flex;align-items:center;gap:10px;flex-shrink:0">'+
-            logoEntidadHtml(f)+
-            '<button type="button" class="icon-btn" data-action="ir-a-movimientos-centro" data-id="'+f.id+'" title="Ver movimientos de este Centro de Costo" aria-label="Ver movimientos"><i class="bi bi-receipt"></i></button>'+
-          '</div>'+
-        '</div>'+
-        '<div class="saldo-item-monto">'+fmtMonto(f.saldo)+'</div>'+
-      '</div>';
-    }).join('');
-    return '<div class="saldos-grupo">'+
-      '<div class="saldos-grupo-encabezado"><div class="saldos-grupo-titulo">'+esc(titulo)+'</div><div class="saldos-grupo-total">'+fmtMonto(total)+'</div></div>'+
-      items+(extraHtml||'')+
-    '</div>';
+  // ---------- Aviso: movimientos sin Centro de Costo ----------
+  var idsCentros = {};
+  STATE.centros.forEach(function(c){ idsCentros[c.id] = true; });
+  var cantSinCentro = STATE.movimientos.filter(function(m){ return !esMovimientoPendiente(m) && !(m.centroId && idsCentros[m.centroId]); }).length;
+  var cantUsdSinCentro = STATE.movimientosUsd.filter(function(m){ return !esMovimientoPendiente(m) && !(m.centroId && idsCentros[m.centroId]); }).length;
+  var aviso = '';
+  if(cantSinCentro){
+    aviso += '<div class="saldos-aviso"><i class="bi bi-exclamation-triangle"></i><span>'+cantSinCentro+' movimiento'+(cantSinCentro===1?'':'s')+' sin Centro de Costo suma'+(cantSinCentro===1?'':'n')+' <b class="mono">'+fmtMonto(s.saldoSinCentro)+'</b> al total en pesos.</span>'+
+      '<button type="button" class="link" data-action="ir-a-movimientos-centro" data-id="__vacio__">Ver y asignar</button></div>';
+  }
+  if(cantUsdSinCentro){
+    aviso += '<div class="saldos-aviso"><i class="bi bi-exclamation-triangle"></i><span>'+cantUsdSinCentro+' movimiento'+(cantUsdSinCentro===1?'':'s')+' en dólares sin Centro de Costo suma'+(cantUsdSinCentro===1?'':'n')+' <b class="mono">'+fmtUsd(sUsd.saldoSinCentro)+'</b>.</span>'+
+      '<button type="button" class="link" data-action="ir-a-pestana" data-id="dolares">Ver en Dólares</button></div>';
   }
 
-  var extraSinCentro = saldoSinCentro !== 0 ? ''+
-    '<div class="saldo-item">'+
-      '<div class="saldo-item-nombre">Movimientos sin Centro de Costo asignado</div>'+
-      '<div class="saldo-item-monto">'+fmtMonto(saldoSinCentro)+'</div>'+
-    '</div>' : '';
+  // ---------- Columnas por titular ----------
+  function fila(chip, nombre, logo, montoHtml, negativo, action, id, titulo){
+    return '<button type="button" class="saldo-fila" data-action="'+action+'" data-id="'+esc(id)+'" title="'+esc(titulo)+'">'+
+      chip+'<span class="saldo-fila-nombre">'+esc(nombre)+'</span>'+logo+
+      '<span class="saldo-fila-monto mono'+(negativo?' egreso':'')+'">'+montoHtml+'</span>'+
+    '</button>';
+  }
+  function filaCentro(f, enUsd){
+    return fila(renderChip(f.codigo, colorCentro(f.id), colorTextoCentro(f.id)), f.nombre, logoEntidadHtml(f),
+      enUsd ? fmtUsd(f.saldo) : fmtMonto(f.saldo), f.saldo < 0,
+      enUsd ? 'ir-a-pestana' : 'ir-a-movimientos-centro', enUsd ? 'dolares' : f.id,
+      enUsd ? 'Ver en la pestaña Dólares' : 'Ver los movimientos de este Centro de Costo');
+  }
+  // Las cuentas en cero van plegadas al final de la columna, para no ocupar lugar.
+  function listaConCeros(filas, enUsd){
+    var conSaldo = filas.filter(function(f){ return Math.abs(f.saldo) >= 0.005; });
+    var enCero = filas.filter(function(f){ return Math.abs(f.saldo) < 0.005; });
+    return { html: conSaldo.map(function(f){ return filaCentro(f, enUsd); }).join(''), ceros: enCero.map(function(f){ return filaCentro(f, enUsd); }) };
+  }
+  var columnas = titulares.map(function(t){
+    var p = listaConCeros(t.filasPesos, false);
+    var u = listaConCeros(t.filasUsd, true);
+    var ceros = p.ceros.concat(u.ceros);
+    var hayOtraMoneda = (t.filasUsd.length && t.usd !== 0) || t.usdt;
+    var subUsd = (u.html ? '<div class="saldos-col-subtit"><span>En dólares</span>'+(blue?'<span class="mono">≈ '+fmtMonto(t.usd*blue)+'</span>':'')+'</div>'+u.html : '');
+    var subUsdt = t.usdt || (t.id==='Ana' && hayUsdt) ? '<div class="saldos-col-subtit"><span>En USDT</span>'+(cotUsdt?'<span class="mono">≈ '+fmtMonto(usdtEnPesos)+'</span>':'')+'</div>'+
+      fila(renderChip('USDT', '#A3A9A6'), 'Billetera USDT', '', fmtCantidadUsdt(saldoUsdt), saldoUsdt < 0, 'ir-a-pestana', 'usdt', 'Ver en la pestaña USDT') : '';
+    return '<div class="saldos-col">'+
+      '<div class="saldos-col-head"><span class="saldos-col-titulo">'+esc(t.id)+'</span>'+
+        '<span class="saldos-col-total mono'+claseSigno(t.equivalente)+'"'+(hayOtraMoneda?' title="En pesos, con dólares y USDT a cotización de hoy"':'')+'>'+fmtMonto(t.equivalente)+'</span></div>'+
+      p.html+subUsd+subUsdt+
+      (ceros.length ? '<details class="saldos-ceros"><summary>Sin saldo ('+ceros.length+')</summary>'+ceros.join('')+'</details>' : '')+
+    '</div>';
+  }).join('');
 
-  var gruposHtml = ''+
-    grupoSaldos('Franco', s.totalFranco, filas.filter(function(f){return f.titular==='Franco';}))+
-    grupoSaldos('Ana', s.totalAna, filas.filter(function(f){return f.titular==='Ana';}))+
-    grupoSaldos('Otros', s.totalOtros, filas.filter(function(f){return f.titular==='Otros';}), extraSinCentro);
+  var cuerpo = titulares.length
+    ? '<div class="saldos-columnas">'+columnas+'</div>'
+    : '<div class="card"><div class="empty">Todavía no cargaste ningún Centro de Costo.</div></div>';
 
-  var tabla = '<div class="card">'+
-    '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:4px">'+
-      '<h3 style="margin-bottom:0">Saldo por Centro de Costo</h3>'+
-      '<div style="display:flex;align-items:center;gap:8px">'+
-        '<span style="font-size:11px;color:var(--ink-soft)">Calculado a las '+horaCalculo+'</span>'+
-        '<button class="secondary" data-action="recalcular-saldos" style="font-size:12px;padding:6px 12px">↻ Recalcular</button>'+
-      '</div>'+
-    '</div>'+
-    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Parte del saldo inicial cargado en la categoría "Saldo Inicial" (0 si no tiene) y suma/resta todos los ingresos y egresos, sin excluir TEC, inversiones ni Solo control, para reflejar el saldo real de cada cuenta. Se recalcula solo con cada movimiento nuevo; usá "Recalcular" para traer también cambios hechos desde otra sesión. Los movimientos con fecha posterior a hoy se ven en Vencimientos (no en Movimientos) y no se incluyen en este cálculo.</div>'+
-    (filas.length || saldoSinCentro!==0 ? '<div class="saldos-grupos">'+gruposHtml+'</div>' : '<div class="empty">Todavía no cargaste ningún Centro de Costo.</div>')+
-  '</div>';
-
-  var tablaControl = (s.categoriasControl||[]).length ? '<div class="card">'+
-    '<h3 style="margin-bottom:4px">Saldo pendiente de categorías Solo control</h3>'+
-    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Ingresos menos egresos de cada categoría Solo control (sin fechas futuras). Positivo: entró más de lo que salió; negativo: salió más de lo que entró. Ya está incluido en los saldos de arriba; solo se muestran las que no están en cero.</div>'+
-    '<div class="saldos-grupos">'+s.categoriasControl.map(function(c){
-      return '<div class="saldo-item" style="flex:1 1 220px;min-width:200px;margin-bottom:0">'+
-        '<div class="saldo-item-encabezado">'+
-          '<div style="min-width:0;flex:1">'+renderChip(c.nombre, colorCategoria(c.id), colorTextoCategoria(c.id))+'</div>'+
-          '<button type="button" class="icon-btn" data-action="ir-a-movimientos-categoria" data-id="'+c.id+'" title="Ver movimientos de esta categoría" aria-label="Ver movimientos"><i class="bi bi-receipt"></i></button>'+
-        '</div>'+
-        '<div class="saldo-item-monto '+(c.saldo<0?'egreso':'ingreso')+'">'+fmtMonto(c.saldo)+'</div>'+
-      '</div>';
+  // ---------- Solo control ----------
+  var control = (s.categoriasControl||[]).length ? '<div class="card saldos-control">'+
+    '<h3>Solo control <span class="saldos-sub">· ingresos menos egresos de cada una, sin fechas futuras. Ya están incluidos en los saldos de arriba.</span></h3>'+
+    '<div class="saldos-control-items">'+s.categoriasControl.map(function(c){
+      return '<button type="button" class="saldo-fila saldos-control-item" data-action="ir-a-movimientos-categoria" data-id="'+c.id+'" title="Ver los movimientos de esta categoría">'+
+        renderChip(c.nombre, colorCategoria(c.id), colorTextoCategoria(c.id))+
+        '<span class="saldo-fila-monto mono '+(c.saldo<0?'egreso':'ingreso')+'">'+fmtMonto(c.saldo)+'</span>'+
+      '</button>';
     }).join('')+'</div>'+
   '</div>' : '';
 
-  var sUsd = calcularSaldosUsd();
-  var tablaUsd = (sUsd.filas.length || sUsd.saldoSinCentro!==0) ? '<div class="card">'+
-    '<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px;margin-bottom:4px">'+
-      '<h3 style="margin-bottom:0">Saldo en dólares</h3>'+
-      '<div class="mono" style="font-weight:600">'+fmtUsd(sUsd.totalGeneral)+(STATE.dolarBlueCompra?' <span style="font-size:12px;color:var(--ink-soft);font-weight:400">≈ $'+fmtMonto(sUsd.totalGeneral*STATE.dolarBlueCompra)+' (blue)</span>':'')+'</div>'+
-    '</div>'+
-    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Aparte del saldo en pesos (no se suma al total de arriba). Se carga y se detalla en la pestaña Dólares.</div>'+
-    saldosUsdGruposHtml(sUsd)+
-  '</div>' : '';
+  var comoSeCalcula = '<details class="saldos-como"><summary><i class="bi bi-info-circle"></i> ¿Cómo se calcula?</summary>'+
+    '<div>Cada cuenta parte de su saldo inicial (categoría "Saldo Inicial") y suma los ingresos y resta los egresos, sin excluir TEC, inversiones ni Solo control, para reflejar el saldo real. '+
+    'Los movimientos con fecha posterior a hoy no se cuentan: están en Vencimientos. Los dólares (al blue compra) y los USDT se pasan a pesos con la cotización del momento solo para el patrimonio y los totales por titular. '+
+    'El cálculo se actualiza solo con cada movimiento nuevo; el botón de recalcular trae también los cambios hechos desde otra sesión.</div></details>';
 
-  // USDT: una sola billetera (sin Centro de Costo). Igual que los dólares, aparte del saldo en pesos.
-  var saldoUsdt = calcularSaldoUsdt();
-  var tablaUsdt = STATE.usdtMovimientos.length ? '<div class="card">'+
-    '<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px;margin-bottom:4px">'+
-      '<h3 style="margin-bottom:0">Saldo en USDT</h3>'+
-      '<div class="mono" style="font-weight:600">'+fmtCantidadUsdt(saldoUsdt)+' USDT'+(STATE.usdtCotizacionBid?' <span style="font-size:12px;color:var(--ink-soft);font-weight:400">≈ $'+fmtMonto(saldoUsdt*STATE.usdtCotizacionBid)+' (a $'+fmtMonto(STATE.usdtCotizacionBid)+')</span>':'')+'</div>'+
-    '</div>'+
-    '<div style="font-size:11px;color:var(--ink-soft)">Aparte del saldo en pesos (no se suma al total de arriba). Se carga y se detalla en la pestaña USDT.</div>'+
-  '</div>' : '';
-
-  return cards + tabla + tablaControl + tablaUsd + tablaUsdt;
+  return kpis + aviso +
+    '<div class="saldos-actualizado">Actualizado '+horaCalculo+' <button type="button" class="icon-btn" data-action="recalcular-saldos" title="Recalcular" aria-label="Recalcular saldos"><i class="bi bi-arrow-clockwise"></i></button></div>'+
+    cuerpo + control + comoSeCalcula;
 }
 
 // ===================== RESUMEN =====================
@@ -4843,10 +4886,19 @@ async function handleAction(action, id){
     return;
   }
   if(action==='ir-a-movimientos-centro'){
-    STATE.filtros.centro = id ? [id] : [];
+    // Desde Saldos: solo el filtro de centro (el saldo es histórico), así el total coincide con el saldo.
+    // '__vacio__' lista los que no tienen Centro de Costo.
+    STATE.filtros = {centro: id ? [id] : [], categoria:[], subcategoria:[], mes:[], texto:'', soloIncompletos:false, soloTarjeta:false};
+    STATE.incompletosSnapshotIds = null;
     STATE.movPaginaActual = 1;
     STATE.activeTab = 'movimientos';
     render();
+    return;
+  }
+  if(action==='ir-a-pestana'){
+    // Igual que tocar la pestaña en el menú (limpia borradores y trae cotizaciones si hacen falta).
+    var tabDestino = document.querySelector('.tab[data-tab="'+id+'"]');
+    if(tabDestino) tabDestino.click();
     return;
   }
   if(action==='ir-a-reglas'){

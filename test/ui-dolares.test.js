@@ -142,7 +142,7 @@ describe('Dólares', () => {
     win.STATE.movimientosUsd = [{ id: 'u1', fecha: '2026-10-01', centroId: 'c-da', ingreso: 250, egreso: 0, moneda: 'USD', cambioId: '' }];
     win.STATE.activeTab = 'saldos';
     win.render();
-    expect(win.document.getElementById('app').innerHTML).toContain('Saldo en dólares');
+    expect(win.document.getElementById('app').innerHTML).toContain('En dólares');
     win.STATE.activeTab = 'resumen';
     win.render();
     expect(win.document.getElementById('app').innerHTML).toContain('Tenencia dólares');

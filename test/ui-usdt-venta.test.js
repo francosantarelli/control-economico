@@ -53,7 +53,7 @@ describe('Saldos: tarjeta de USDT', () => {
     win.STATE.activeTab = 'saldos';
     win.render();
     const texto = win.document.body.textContent;
-    expect(texto).toContain('Saldo en USDT');
+    expect(texto).toContain('En USDT');
     expect(texto).toContain('750,00 USDT');
     expect(texto).toContain('≈ $900.000,00');
   });
