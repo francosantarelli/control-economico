@@ -586,3 +586,21 @@ button.estado-actual-item:hover .label i{ opacity:1; }
   .kpis-periodo .summary-card:last-child:nth-child(even){ grid-column:1 / -1; }
   .estado-actual{ grid-template-columns:1fr 1fr; }
 }
+
+/* ---------- Aclaraciones con ⓘ (ver infoTip en app.js) ---------- */
+.info-tip{ display:inline-flex; vertical-align:middle; }
+button.info-tip-btn{
+  background:none; border:none; padding:2px 4px; margin:0 0 0 2px; color:var(--ink-soft);
+  font-size:13px; line-height:1; cursor:pointer; border-radius:50%; text-transform:none; letter-spacing:0;
+}
+button.info-tip-btn:hover, button.info-tip-btn[aria-expanded="true"]{ color:var(--accent); background:none; }
+button.info-tip-btn:focus-visible{ outline:2px solid var(--accent); outline-offset:1px; }
+.info-tip-pop{
+  position:fixed; z-index:2000; box-sizing:border-box; width:max-content; max-width:min(360px, calc(100vw - 16px));
+  background:var(--paper); color:var(--ink); border:1px solid var(--rule); border-radius:10px;
+  box-shadow:0 8px 28px rgba(0,0,0,.18); padding:12px 14px;
+  font-size:12.5px; line-height:1.5; font-weight:400; text-transform:none; letter-spacing:0; text-align:left; white-space:normal;
+}
+.info-tip-pop p{ margin:0 0 6px; }
+.info-tip-pop p:last-child{ margin-bottom:0; }
+.mobile-topbar h1 .info-tip-btn{ font-size:14px; }

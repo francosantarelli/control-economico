@@ -1616,6 +1616,8 @@ function renderInterno(){
   }
 
   MODAL_HTML = '';
+  INFO_PESTANA = '';
+  cerrarInfoTip(); // el ícono que lo abrió se reemplaza con el HTML nuevo
 
   // Agrupados por intención: ver (Resumen) → día a día → consultar/analizar → herramientas.
   // separadorAntes dibuja una línea fina entre grupos en el menú lateral.
@@ -1648,7 +1650,7 @@ function renderInterno(){
   var mobileTopbarHtml = '<div class="mobile-topbar">'+
     '<div style="display:flex;align-items:center;gap:8px;min-width:0">'+
       '<button class="hamburger-btn" data-action="toggle-menu-movil" aria-label="Abrir menú"><i class="bi bi-list"></i></button>'+
-      '<h1>Control</h1>'+
+      '<h1>'+esc(tituloSeccion)+'<!--info-pestana--></h1>'+
     '</div>'+
     '<div style="display:flex;align-items:center;gap:10px;flex-shrink:0">'+
       '<button class="mobile-add-btn" data-action="abrir-efectivo" title="Cargar efectivo" aria-label="Cargar efectivo"><i class="bi bi-cash-coin"></i></button>'+
@@ -1657,7 +1659,7 @@ function renderInterno(){
   '</div>'+
   '<div class="sidebar-backdrop'+(STATE.menuMovilAbierto?' visible':'')+'" data-action="cerrar-menu-movil"></div>';
 
-  var contentHtml = '<div class="topbar-desktop"><h2 class="topbar-titulo">'+esc(tituloSeccion)+'</h2>'+renderMenuUsuario()+'</div>';
+  var contentHtml = '<div class="topbar-desktop"><h2 class="topbar-titulo">'+esc(tituloSeccion)+'<!--info-pestana--></h2>'+renderMenuUsuario()+'</div>';
   if(STATE.dbError){
     contentHtml += '<div class="msg err" style="margin-bottom:14px">'+esc(STATE.dbError)+'</div>';
   }
@@ -1795,6 +1797,8 @@ function renderInterno(){
   }
 
   var html = mobileTopbarHtml + '<div class="layout">'+sidebarHtml+'<div class="main-content">'+contentHtml+'</div></div>' + MODAL_HTML;
+  var infoPestanaHtml = INFO_PESTANA ? infoTip(INFO_PESTANA, 'Cómo funciona esta pantalla') : '';
+  html = html.split('<!--info-pestana-->').join(infoPestanaHtml);
 
   app.innerHTML = html;
   bindEvents();
@@ -1817,6 +1821,54 @@ function renderInterno(){
 }
 
 var MODAL_HTML = '';
+// Aclaraciones con un ícono ⓘ: el texto queda oculto en el HTML y, al tocar el ícono, se muestra en un
+// único globito flotante (#info-tip-pop) pegado al body. Va fijo y fuera de las tarjetas porque éstas
+// tienen overflow-x:auto y lo recortarían. Se abre con un toque (no al pasar el mouse) para que ande igual
+// en el celular. INFO_PESTANA es la aclaración general de la pantalla: la arma cada render* y va al
+// lado del título de la página.
+var INFO_PESTANA = '';
+function infoTip(html, etiqueta){
+  return '<span class="info-tip"><button type="button" class="info-tip-btn" aria-label="'+esc(etiqueta||'Más información')+'" title="'+esc(etiqueta||'Más información')+'" aria-expanded="false"><i class="bi bi-info-circle"></i></button>'+
+    '<span class="info-tip-texto" hidden>'+html+'</span></span>';
+}
+var infoTipBoton = null;
+function cerrarInfoTip(){
+  var pop = document.getElementById('info-tip-pop');
+  if(pop) pop.remove();
+  if(infoTipBoton) infoTipBoton.setAttribute('aria-expanded', 'false');
+  infoTipBoton = null;
+}
+function abrirInfoTip(btn){
+  cerrarInfoTip();
+  var texto = btn.parentNode.querySelector('.info-tip-texto');
+  if(!texto) return;
+  var pop = document.createElement('div');
+  pop.id = 'info-tip-pop'; pop.className = 'info-tip-pop'; pop.setAttribute('role', 'dialog');
+  pop.innerHTML = texto.innerHTML;
+  document.body.appendChild(pop);
+  var r = btn.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+  var w = pop.offsetWidth, h = pop.offsetHeight;
+  var left = Math.max(8, Math.min(r.left - 12, vw - w - 8));
+  var top = r.bottom + 6;
+  if(top + h > vh - 8 && r.top - h - 6 > 8) top = r.top - h - 6; // no entra abajo: va arriba del ícono
+  pop.style.left = left+'px'; pop.style.top = top+'px';
+  btn.setAttribute('aria-expanded', 'true');
+  infoTipBoton = btn;
+}
+document.addEventListener('click', function(ev){
+  var btn = ev.target.closest && ev.target.closest('.info-tip-btn');
+  if(btn){
+    // En captura y sin propagar: el ícono puede estar dentro de una fila clickeable o de un <label>.
+    ev.preventDefault(); ev.stopPropagation();
+    if(infoTipBoton === btn) cerrarInfoTip(); else abrirInfoTip(btn);
+    return;
+  }
+  if(ev.target.closest && ev.target.closest('#info-tip-pop')) return;
+  cerrarInfoTip();
+}, true);
+document.addEventListener('keydown', function(ev){ if(ev.key === 'Escape') cerrarInfoTip(); });
+window.addEventListener('resize', cerrarInfoTip);
+document.addEventListener('scroll', function(ev){ if(!(ev.target && ev.target.id === 'info-tip-pop')) cerrarInfoTip(); }, true);
 // ABM: el alta de Centros, Categorías, Subcategorías y Reglas se abre en un modal desde el botón
 // "+ ..." del encabezado de cada lista (STATE.abmFormAbierto dice cuál está abierto).
 function modalAltaAbm(titulo, cuerpo, botonHtml){
@@ -1904,14 +1956,12 @@ var TIPOS_CATEGORIA = [
 ];
 // Ayuda que se muestra abajo del desplegable "Tratamiento en reportes" en el ABM.
 function ayudaTipoCategoria(){
-  return '<details class="saldos-como" style="margin-top:10px"><summary><i class="bi bi-info-circle"></i> ¿Qué tratamiento elijo?</summary><div style="line-height:1.5">'+
-    'Pensá si esa plata tiene que bajar tu capacidad de ahorro mensual.<br>'+
-    '<strong>Normal:</strong> gastos e ingresos del día a día (Super, Servicios, Auto…). Se restan del Saldo y de la capacidad de ahorro.<br>'+
-    '<strong>TEC:</strong> plata que pasa de una cuenta tuya a otra tuya. No cuenta en ningún reporte, solo mueve el saldo de cada cuenta.<br>'+
-    '<strong>Inversión:</strong> gastos grandes pagados con ahorros que dejan algo de valor (ej. Obra). Tarjeta propia en Resumen y no se resta de la capacidad de ahorro.<br>'+
-    '<strong>Sueldo:</strong> tu ingreso fijo. Es el "Total ingresos" de Resumen y la base de la capacidad de ahorro.<br>'+
-    '<strong>Solo control:</strong> movimientos que querés registrar y controlar pero que no son ingresos ni gastos tuyos. No cuenta en reportes (sí mueve el saldo de la cuenta en Saldos); en Movimientos sus totales solo se suman si filtrás por esa categoría.'+
-  '</div></details>';
+  return infoTip('<p>Pensá si esa plata tiene que bajar tu capacidad de ahorro mensual.</p>'+
+    '<p><strong>Normal:</strong> gastos e ingresos del día a día (Super, Servicios, Auto…). Se restan del Saldo y de la capacidad de ahorro.</p>'+
+    '<p><strong>TEC:</strong> plata que pasa de una cuenta tuya a otra tuya. No cuenta en ningún reporte, solo mueve el saldo de cada cuenta.</p>'+
+    '<p><strong>Inversión:</strong> gastos grandes pagados con ahorros que dejan algo de valor (ej. Obra). Tarjeta propia en Resumen y no se resta de la capacidad de ahorro.</p>'+
+    '<p><strong>Sueldo:</strong> tu ingreso fijo. Es el "Total ingresos" de Resumen y la base de la capacidad de ahorro.</p>'+
+    '<p><strong>Solo control:</strong> movimientos que querés registrar y controlar pero que no son ingresos ni gastos tuyos. No cuenta en reportes (sí mueve el saldo de la cuenta en Saldos); en Movimientos sus totales solo se suman si filtrás por esa categoría.</p>', '¿Qué tratamiento elijo?');
 }
 function tipoLabel(tipo){
   return ({tec:'TEC', inversion:'Inversión', sueldo:'Sueldo', control:'Solo control'})[tipo] || 'Normal';
@@ -1978,8 +2028,7 @@ function renderReglas(){
 
   return ''+
   '<div class="card">'+
-    encabezadoListaAbm('Reglas guardadas ('+reglasOrdenadas.length+')', 'regla', 'Regla')+
-    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Al previsualizar una importación, si la contraparte de una fila contiene el texto de una regla, se precargan su Categoría y Subcategoría. También se crean al tildar "Guardar como regla" en la previsualización.</div>'+
+    encabezadoListaAbm('Reglas guardadas ('+reglasOrdenadas.length+') '+infoTip('Al previsualizar una importación, si la contraparte de una fila contiene el texto de una regla, se precargan su Categoría y Subcategoría. También se crean al tildar "Guardar como regla" en la previsualización.'), 'regla', 'Regla')+
     (reglasOrdenadas.length ? ''+
       '<div style="overflow-x:auto"><table class="table"><thead><tr><th>Contraparte</th><th>Categoría</th><th>Subcategoría</th><th></th></tr></thead>'+
       '<tbody>'+filasReglas+'</tbody></table></div>'+paginadorReglas
@@ -1991,8 +2040,7 @@ function renderBackup(){
   var msgHtml = STATE.backupMsg ? '<div class="msg '+(STATE.backupMsg.type==='ok'?'ok':'err')+'">'+esc(STATE.backupMsg.text)+'</div>' : '';
   return ''+
   '<div class="card">'+
-    '<h2>Descargar backup</h2>'+
-    '<div style="font-size:12px;color:var(--ink-soft);margin-bottom:12px">Genera un archivo con todo lo que hay cargado hoy (Centros, Categorías, Subcategorías, Movimientos, Vencimientos, Deudas, USDT, Facturas, Reglas y Configuración). Te sirve para restaurar todo si algún día se pierde algo en la base de datos.</div>'+
+    '<h2>Descargar backup '+infoTip('Genera un archivo con todo lo que hay cargado hoy (Centros, Categorías, Subcategorías, Movimientos, Vencimientos, Deudas, USDT, Facturas, Reglas y Configuración). Te sirve para restaurar todo si algún día se pierde algo en la base de datos.')+'</h2>'+
     '<button data-action="descargar-backup"><i class="bi bi-download"></i> Descargar backup completo (.json)</button>'+
   '</div>'+
   '<div class="card">'+
@@ -2009,7 +2057,7 @@ function renderBackup(){
 function campoCategoria(nombre, tipo, color){
   return '<div class="field"><label>Nombre</label><input type="text" id="f-categoria-nombre" placeholder="Ej: Alimentos" value="'+esc(nombre)+'" style="width:220px"></div>'+
     '<div class="field"><label>Color</label><input type="color" id="f-categoria-color" value="'+esc(color)+'"></div>'+
-    '<div class="field"><label>Tratamiento en reportes</label><select id="f-categoria-tipo">'+
+    '<div class="field"><label for="f-categoria-tipo">Tratamiento en reportes '+ayudaTipoCategoria()+'</label><select id="f-categoria-tipo">'+
       TIPOS_CATEGORIA.map(function(t){ return '<option value="'+t.id+'" '+((tipo||'')===t.id?'selected':'')+'>'+esc(t.label)+'</option>'; }).join('')+
     '</select></div>';
 }
@@ -2029,7 +2077,6 @@ function renderCategorias(){
     MODAL_HTML = '<div class="modal-overlay" data-modal-backdrop="edit"><div class="modal-card">'+
       '<h2>Editar categoría</h2>'+
       '<div class="fields-row">'+ campoCategoria(editing.nombre, editing.tipo||'', colorCategoria(editing.id)) +'</div>'+
-      ayudaTipoCategoria()+
       '<div class="fields-row" style="margin-top:14px">'+
         '<button data-action="save-categoria" data-id="'+editing.id+'">Guardar cambios</button>'+
         '<button class="secondary" data-action="cancel-edit">Cancelar</button>'+
@@ -2038,7 +2085,7 @@ function renderCategorias(){
   }
 
   if(!editing && STATE.abmFormAbierto==='categoria'){
-    modalAltaAbm('Nueva categoría', '<div class="fields-row">'+ campoCategoria('', '', PALETA_DONUT[STATE.categorias.length % PALETA_DONUT.length]) +'</div>'+ayudaTipoCategoria(),
+    modalAltaAbm('Nueva categoría', '<div class="fields-row">'+ campoCategoria('', '', PALETA_DONUT[STATE.categorias.length % PALETA_DONUT.length]) +'</div>',
       '<button data-action="save-categoria" data-id="">Agregar</button>');
   }
 
@@ -2775,7 +2822,7 @@ function renderImportar(){
   var cantidadReglas = (STATE.reglas||[]).length;
   var reglasHtml = ''+
   '<div class="card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">'+
-    '<div style="font-size:12px;color:var(--ink-soft)">'+cantidadReglas+' regla(s) de categorización guardada(s) — al previsualizar, si la contraparte de una fila coincide con una regla se precargan Categoría y Subcategoría.</div>'+
+    '<div style="font-size:12px;color:var(--ink-soft)">'+cantidadReglas+' regla(s) de categorización guardada(s) '+infoTip('Al previsualizar, si la contraparte de una fila coincide con una regla se precargan Categoría y Subcategoría.')+'</div>'+
     '<button type="button" class="secondary" data-action="ir-a-reglas" style="font-size:12px;padding:6px 12px">Administrar reglas (ABM)</button>'+
   '</div>';
 
@@ -2910,12 +2957,11 @@ function renderVencimientos(){
     if(esGastoFijoDeMesFuturo(v)) totalFijosProximos += Number(v.monto)||0;
     else totalFijos += Number(v.monto)||0;
   });
-  var fijosHtml = listaFijos.length ? '<div class="card" id="venc-gastos-fijos"><h3><i class="bi bi-arrow-repeat"></i> Gastos fijos ('+listaFijos.length+')'+
+  var fijosHtml = listaFijos.length ? '<div class="card" id="venc-gastos-fijos"><h3><i class="bi bi-arrow-repeat"></i> Gastos fijos ('+listaFijos.length+') '+infoTip('Al pagar un gasto fijo se crea solo el del mes siguiente.')+
       '<span style="float:right;text-align:right">'+
         '<span class="mono egreso" style="font-weight:600" title="Pendiente del mes en curso">'+fmtMonto(totalFijos)+'</span>'+
         (totalFijosProximos ? '<div class="mono" style="font-size:11px;font-weight:400;color:var(--ink-soft)">próximos meses: '+fmtMonto(totalFijosProximos)+'</div>' : '')+
       '</span></h3>'+
-    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Se renuevan solos al pagarlos.</div>'+
     '<table class="table tabla-movil">'+theadVenc+'<tbody>'+listaFijos.map(filaVencPendiente).join('')+'</tbody></table>'+
   '</div>' : '';
 
@@ -3005,8 +3051,7 @@ function renderVencimientos(){
   }).join('');
 
   var rowsPendientesOtros = pendientesOtros.map(filaMovPendiente).join('');
-  var tablePendientesMovHtml = !pendientesMov.length ? '' : '<div class="card"><h3>Tarjetas y movimientos con fecha futura ('+pendientesMov.length+')</h3>'+
-    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Ya cargados, con fecha posterior a hoy (por ejemplo, cuotas de tarjeta). Pasan solos a Movimientos cuando llega su fecha.</div>'+
+  var tablePendientesMovHtml = !pendientesMov.length ? '' : '<div class="card"><h3>Tarjetas y movimientos con fecha futura ('+pendientesMov.length+') '+infoTip('Movimientos ya cargados con fecha posterior a hoy (por ejemplo, cuotas de tarjeta). Pasan solos a Movimientos cuando llega su fecha.')+'</h3>'+
     (gruposTarjetaHtml ? gruposTarjetaHtml : '')+
     (pendientesOtros.length ? ''+
       (gruposTarjetaHtml ? '<div style="font-size:11px;color:var(--ink-soft);margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em">Otros movimientos pendientes</div>' : '')+
@@ -3227,7 +3272,7 @@ function renderSaldos(){
 
   // ---------- Solo control ----------
   var control = (s.categoriasControl||[]).length ? '<div class="card saldos-control">'+
-    '<h3>Solo control <span class="saldos-sub">· ingresos menos egresos de cada una, sin fechas futuras. Ya están incluidos en los saldos de arriba.</span></h3>'+
+    '<h3>Solo control '+infoTip('Ingresos menos egresos de cada categoría de tipo Solo control, sin fechas futuras. Ya están incluidos en los saldos de arriba.')+'</h3>'+
     '<div class="saldos-control-items">'+s.categoriasControl.map(function(c){
       return '<button type="button" class="saldo-fila saldos-control-item" data-action="ir-a-movimientos-categoria" data-id="'+c.id+'" title="Ver los movimientos de esta categoría">'+
         renderChip(c.nombre, colorCategoria(c.id), colorTextoCategoria(c.id))+
@@ -3236,14 +3281,13 @@ function renderSaldos(){
     }).join('')+'</div>'+
   '</div>' : '';
 
-  var comoSeCalcula = '<details class="saldos-como"><summary><i class="bi bi-info-circle"></i> ¿Cómo se calcula?</summary>'+
-    '<div>Cada cuenta parte de su saldo inicial (categoría "Saldo Inicial") y suma los ingresos y resta los egresos, sin excluir TEC, inversiones ni Solo control, para reflejar el saldo real. '+
-    'Los movimientos con fecha posterior a hoy no se cuentan: están en Vencimientos. Los dólares (al blue compra) y los USDT se pasan a pesos con la cotización del momento solo para el patrimonio y los totales por titular. '+
-    'El cálculo se actualiza solo con cada movimiento nuevo; el botón de recalcular trae también los cambios hechos desde otra sesión.</div></details>';
+  INFO_PESTANA = '<p>Cada cuenta parte de su saldo inicial (categoría "Saldo Inicial") y suma los ingresos y resta los egresos, sin excluir TEC, inversiones ni Solo control, para reflejar el saldo real.</p>'+
+    '<p>Los movimientos con fecha posterior a hoy no se cuentan: están en Vencimientos. Los dólares (al blue compra) y los USDT se pasan a pesos con la cotización del momento solo para el patrimonio y los totales por titular.</p>'+
+    '<p>El cálculo se actualiza solo con cada movimiento nuevo; el botón de recalcular trae también los cambios hechos desde otra sesión.</p>';
 
   return kpis + aviso +
     '<div class="saldos-actualizado">Actualizado '+horaCalculo+' <button type="button" class="icon-btn" data-action="recalcular-saldos" title="Recalcular" aria-label="Recalcular saldos"><i class="bi bi-arrow-clockwise"></i></button></div>'+
-    cuerpo + control + comoSeCalcula;
+    cuerpo + control;
 }
 
 // ===================== RESUMEN =====================
@@ -3625,7 +3669,7 @@ function renderResumen(){
       '<div class="label">'+label+' <i class="bi bi-chevron-right"></i></div>'+cuerpo+'</button>';
   }
   var estadoActualHtml = '<div class="card">'+
-    '<h3>Estado actual <span class="estado-actual-nota">la foto de hoy, no depende de los filtros</span></h3>'+
+    '<h3>Estado actual '+infoTip('La foto de hoy: no depende de los filtros de arriba. Tocá un dato para ver su detalle.')+'</h3>'+
     '<div class="estado-actual">'+
       estadoItem('saldos', 'Saldo en cuentas', '<div class="value'+(saldosGlobal.totalGeneral<0?' egreso':'')+'">'+fmtMonto(saldosGlobal.totalGeneral)+'</div>')+
       estadoItem('usdt', 'Tenencia USDT', '<div class="value">'+fmtCantidadUsdt(saldoUsdtCant)+' USDT</div>'+(valorUsdtArs!==null?'<div class="sub">≈ '+fmtMonto(valorUsdtArs)+'</div>':''))+
@@ -3740,20 +3784,18 @@ function renderResumen(){
     trendSvg+
   '</div>'+
   '<div class="card">'+
-    '<h3>Total por '+(f.vista==='centro'?'Centro de Costo':'Categoría')+'</h3>'+
-    '<div class="resumen-nota">Ingresos menos egresos del período. Tocá una fila para ver sus movimientos.</div>'+
+    '<h3>Total por '+(f.vista==='centro'?'Centro de Costo':'Categoría')+' '+infoTip('Ingresos menos egresos de cada '+(f.vista==='centro'?'centro':'categoría')+' en el período filtrado. Verde = neto a favor, rojo = neto en contra. No incluye TEC (transferencias entre cuentas), Sueldo ni '+esc(etiquetaInversion())+'. Tocá una fila para ver sus movimientos.')+'</h3>'+
     (lista.length ?
       '<div class="resumen-total-grid"><div class="resumen-donut">'+donutSvg+'</div><div class="resumen-barras">'+bars+totalListaHtml+'</div></div>'
       : '<div class="empty">Todavía no hay movimientos cargados.</div>')+
   '</div>'+
   '<div class="card">'+
-    '<h3>Top contrapartes</h3>'+
-    '<div class="resumen-nota">Las 8 con mayor movimiento neto en el período.</div>'+
+    '<h3>Top contrapartes '+infoTip('Las 8 contrapartes con mayor movimiento neto en el período filtrado. Mismo recorte que el total de arriba: sin TEC, Sueldo ni '+esc(etiquetaInversion())+'.')+'</h3>'+
     (listaProveedores.length ? barsProveedores : '<div class="empty">Todavía no hay movimientos cargados.</div>')+
   '</div>'+
   '<div class="card">'+
     '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:4px">'+
-      '<h3 style="margin-bottom:0">Comparativa mensual por categoría</h3>'+
+      '<h3 style="margin-bottom:0">Comparativa mensual por categoría '+infoTip('Ingresos menos egresos por categoría, mes a mes. Usa el rango elegido acá al lado, no los filtros de Mes y Categoría (sí el de Centro de Costo). No incluye TEC, Solo control ni Sueldo. Las categorías de tipo Inversión van aparte, debajo del Total.')+'</h3>'+
       '<div class="field" style="min-width:160px"><select id="rf-grilla-rango">'+
         '<option value="actual" '+(STATE.grillaRango==='actual'?'selected':'')+'>Mes actual (centrado)</option>'+
         '<option value="todo" '+(STATE.grillaRango==='todo'?'selected':'')+'>Todo el histórico</option>'+
@@ -3768,14 +3810,9 @@ function renderResumen(){
         '<option value="anio" '+(STATE.grillaRango==='anio'?'selected':'')+'>Este año</option>'+
       '</select></div>'+
     '</div>'+
-    '<div class="resumen-nota">Ingresos menos egresos por categoría, mes a mes'+(f.centro.length?' (Centro de Costo: '+f.centro.map(function(cid){ return esc(nombreCentro(cid).split(' · ')[0]); }).join(', ')+')':'')+'. Usa el rango de acá al lado, no los filtros de Mes y Categoría.</div>'+
+    (f.centro.length ? '<div class="resumen-nota">Centro de Costo: '+f.centro.map(function(cid){ return esc(nombreCentro(cid).split(' · ')[0]); }).join(', ')+'</div>' : '')+
     renderGrillaMensual(movsCentro, STATE.grillaRango)+
-  '</div>'+
-  '<details class="saldos-como"><summary><i class="bi bi-info-circle"></i> ¿Qué se cuenta en cada número?</summary><div style="line-height:1.5">'+
-    '<strong>Total por '+(f.vista==='centro'?'centro':'categoría')+' y Top contrapartes:</strong> ingresos menos egresos del período filtrado. Verde = neto a favor, rojo = neto en contra. No incluyen TEC (transferencias entre cuentas), Sueldo ni '+esc(etiquetaInversion())+'.<br>'+
-    '<strong>Comparativa mensual:</strong> tampoco incluye TEC, Solo control ni Sueldo. Las categorías de tipo Inversión van aparte, debajo del Total.<br>'+
-    '<strong>Estado actual:</strong> son los saldos de hoy, sin importar los filtros de arriba.'+
-  '</div></details>';
+  '</div>';
 }
 
 // ===================== FLUJO DE CAJA =====================
@@ -4080,11 +4117,10 @@ function renderFlujoCaja(){
       '<div style="overflow-x:auto;max-width:none"><table class="table tabla-movil"><thead><tr><th>Mes</th><th class="num">Cuotas deudas</th><th class="num">Ahorro neto</th><th class="num">Acumulado</th></tr></thead><tbody>'+filasProy+'</tbody></table></div></details>' : '')+
   '</div>';
 
-  var comoSeCalcula = '<details class="saldos-como"><summary><i class="bi bi-info-circle"></i> ¿Cómo se calcula?</summary>'+
-    '<div><b>Capacidad de ahorro:</b> sueldo menos gastos corrientes, promediado sobre los meses cerrados elegidos (el mes en curso no cuenta)'+(cap ? ': '+cap.meses.map(mesLabelCorto).join(', ') : '')+'. No cuenta TEC ni '+esc(etiquetaInversion())+': las categorías de tipo Inversión se muestran aparte (a diferencia del Saldo de Resumen, que sí las resta). Los gastos en dólares se suman, pasados a pesos al blue. '+
-    '<b>Proyección:</b> arranca en $0 y acumula cada mes la capacidad de ahorro menos las cuotas de las deudas activas, que dejan de contar cuando terminan de pagarse. No incluye vencimientos ni cuotas de tarjeta ya cargadas: esos se ven en Vencimientos.</div></details>';
+  INFO_PESTANA = '<p><b>Capacidad de ahorro:</b> sueldo menos gastos corrientes, promediado sobre los meses cerrados elegidos (el mes en curso no cuenta)'+(cap ? ': '+cap.meses.map(mesLabelCorto).join(', ') : '')+'. No cuenta TEC ni '+esc(etiquetaInversion())+': las categorías de tipo Inversión se muestran aparte (a diferencia del Saldo de Resumen, que sí las resta). Los gastos en dólares se suman, pasados a pesos al blue.</p>'+
+    '<p><b>Proyección:</b> arranca en $0 y acumula cada mes la capacidad de ahorro menos las cuotas de las deudas activas, que dejan de contar cuando terminan de pagarse. No incluye vencimientos ni cuotas de tarjeta ya cargadas: esos se ven en Vencimientos.</p>';
 
-  return configHtml + summaryHtml + tablaDeudasHtml + proyeccionHtml + comoSeCalcula;
+  return configHtml + summaryHtml + tablaDeudasHtml + proyeccionHtml;
 }
 
 // ===================== DÓLARES (tenencia en USD por Centro de Costo + compras/ventas) =====================
@@ -4413,13 +4449,12 @@ function renderDolares(){
       : '<div class="empty">'+(todos.length ? 'Ningún movimiento coincide con los filtros.' : 'Todavía no cargaste ningún movimiento en dólares.')+'</div>')+
   '</div>';
 
-  var comoFunciona = '<details class="saldos-como"><summary><i class="bi bi-info-circle"></i> ¿Cómo funciona?</summary>'+
-    '<div>Una compra o una venta mueve los dólares en la cuenta en dólares y crea sola la contraparte en pesos en Movimientos. Los montos en dólares no se suman a ningún informe en pesos. '+
-    '<b>Costo promedio:</b> lo que pagaste en promedio por los dólares que todavía tenés. Cada compra lo recalcula; las ventas y los gastos lo dejan igual: salen al costo promedio y, si tenés dólares con y sin costo, de los dos en proporción. '+
-    'Los dólares cargados como ingreso o saldo inicial no tienen costo y no entran en el cálculo. Las transferencias entre tus cuentas no lo cambian. '+
-    '<b>Resultado:</b> cuánto ganarías o perderías si vendieras hoy al blue compra los dólares con costo; "Ventas ya hechas" es lo que ya ganaste o perdiste al vender.</div></details>';
+  INFO_PESTANA = '<p>Una compra o una venta mueve los dólares en la cuenta en dólares y crea sola la contraparte en pesos en Movimientos. Los montos en dólares no se suman a ningún informe en pesos.</p>'+
+    '<p><b>Costo promedio:</b> lo que pagaste en promedio por los dólares que todavía tenés. Cada compra lo recalcula; las ventas y los gastos lo dejan igual: salen al costo promedio y, si tenés dólares con y sin costo, de los dos en proporción. '+
+    'Los dólares cargados como ingreso o saldo inicial no tienen costo y no entran en el cálculo. Las transferencias entre tus cuentas no lo cambian.</p>'+
+    '<p><b>Resultado:</b> cuánto ganarías o perderías si vendieras hoy al blue compra los dólares con costo; "Ventas ya hechas" es lo que ya ganaste o perdiste al vender.</p>';
 
-  return kpis + barra + saldoCuentas + tabla + comoFunciona;
+  return kpis + barra + saldoCuentas + tabla;
 }
 
 // ===================== USDT (tenencia + ventas que se acreditan en pesos) =====================
@@ -4582,12 +4617,11 @@ function renderUsdt(){
   '</div>';
 
   var destinoVenta = destinoVentaUsdt();
-  var comoFunciona = '<details class="saldos-como"><summary><i class="bi bi-info-circle"></i> ¿Cómo funciona?</summary>'+
-    '<div>Cargá acá los USDT que entran y, cuando los vendas, cuántos pesos cobraste. '+
-    '<b>Ingreso:</b> cuenta como Sueldo en Resumen y Flujo de Caja, valuado a la cotización a la que después se vendió (o a la de hoy, si todavía no se vendió); si le cargás un valor en pesos, se usa ese. No crea ningún movimiento en pesos. '+
-    '<b>Venta:</b> resta de la tenencia y crea sola el ingreso en pesos en Movimientos, en la cuenta que elijas'+(destinoVenta ? ' y con la categoría '+esc(destinoVenta.etiqueta) : '')+', sin volver a contarlo como sueldo.</div></details>';
+  INFO_PESTANA = '<p>Cargá acá los USDT que entran y, cuando los vendas, cuántos pesos cobraste.</p>'+
+    '<p><b>Ingreso:</b> cuenta como Sueldo en Resumen y Flujo de Caja, valuado a la cotización a la que después se vendió (o a la de hoy, si todavía no se vendió); si le cargás un valor en pesos, se usa ese. No crea ningún movimiento en pesos.</p>'+
+    '<p><b>Venta:</b> resta de la tenencia y crea sola el ingreso en pesos en Movimientos, en la cuenta que elijas'+(destinoVenta ? ' y con la categoría '+esc(destinoVenta.etiqueta) : '')+', sin volver a contarlo como sueldo.</p>';
 
-  return kpis + barra + tabla + comoFunciona;
+  return kpis + barra + tabla;
 }
 
 // ===================== EVENTOS =====================
