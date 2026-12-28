@@ -8,7 +8,7 @@ var STATE = { centros: [], categorias: [], subcategorias: [], movimientos: [], v
   bulkColorCatMsg:null, confirmState:null, subDeleteState:null, vencPagarState:null, movFormMsg:null, movFieldErrors:null,
   filtros:{centro:[], categoria:[], subcategoria:[], mes:[], texto:'', soloIncompletos:false, soloTarjeta:false},
   resumenFiltros:{centro:[], categoria:[], mes:[fechaHoyISO().slice(0,7)], vista:'categoria'}, multiSelectAbierto:null, multiSelectBusqueda:'', abmSubTab:'categorias', grillaRango:'3m',
-  vencFormMsg:null, dbError:null, saldosCache:null, saldosDirty:true,
+  vencFormMsg:null, vencFormAbierto:false, dbError:null, saldosCache:null, saldosDirty:true,
   usuarioEmail:null, efectivoAbierto:false, efectivoMsg:null, efectivoCategoriaId:'', efectivoDraft:null, backupMsg:null, backupPendiente:null, menuMovilAbierto:false, incompletosSnapshotIds:null,
   usdtVentaMovId:null, usdtVentaMovMsg:null, usdtVentaMovCantidad:'',
   reglas: [], reglaFormMsg:null, reglasPaginaActual:1, reglasPorPagina:leerTamPagina('controlReglasPorPagina', [15,30,50,100], 15),
@@ -2857,42 +2857,52 @@ function renderVencimientos(){
     '</div></div>';
   }
 
-  var formNuevoVenc = editing ? '' : ''+
-  '<div class="card">'+
-    '<h2>Nuevo vencimiento</h2>'+
-    (STATE.vencFormMsg ? '<div class="msg err">'+esc(STATE.vencFormMsg)+'</div>' : '')+
-    '<div class="fields-row">'+ campoVenc({concepto:'', fecha:'', monto:'', centroId:''}) +
-      '<button data-action="save-venc" data-id="">Agregar</button>'+
-    '</div>'+
-  '</div>';
-
-  var formHtml = formNuevoVenc;
+  // Alta: "+ Vencimiento" abre el mismo formulario en un modal.
+  if(!editing && STATE.vencFormAbierto){
+    MODAL_HTML = '<div class="modal-overlay" data-modal-backdrop="edit"><div class="modal-card">'+
+      '<h2>Nuevo vencimiento</h2>'+
+      (STATE.vencFormMsg ? '<div class="msg err">'+esc(STATE.vencFormMsg)+'</div>' : '')+
+      '<div class="fields-row">'+ campoVenc({concepto:'', fecha:'', monto:'', centroId:''}) +'</div>'+
+      '<div class="fields-row" style="margin-top:14px">'+
+        '<button data-action="save-venc" data-id="">Agregar</button>'+
+        '<button class="secondary" data-action="cancel-edit">Cancelar</button>'+
+      '</div>'+
+    '</div></div>';
+  }
 
   var pendientesTodos = STATE.vencimientos.filter(function(v){ return v.estado!=='pagado'; }).sort(function(a,b){ return (a.fecha||'').localeCompare(b.fecha||''); });
   var listaFijos = pendientesTodos.filter(function(v){ return v.gastoFijo; });
   var lista = pendientesTodos.filter(function(v){ return !v.gastoFijo; });
+  function chipCentroVenc(centroId){
+    return centroId ? renderChip(nombreCentro(centroId).split(' · ')[0], colorCentro(centroId), colorTextoCentro(centroId)) : '—';
+  }
+  // Estado como etiqueta de color: vencido (rojo), en la semana (amarillo), más adelante (neutro).
+  function badgeDias(dias, apagado){
+    if(dias===null) return '';
+    var txt = dias<0 ? 'Vencido hace '+Math.abs(dias)+' día'+(dias===-1?'':'s') : (dias===0 ? 'Vence hoy' : 'En '+dias+' día'+(dias===1?'':'s'));
+    var clase = apagado ? '' : (dias<0 ? ' vencido' : (dias<=7 ? ' pronto' : ''));
+    return '<span class="venc-badge'+clase+'">'+txt+'</span>';
+  }
   function filaVencPendiente(v){
     var dias = diasHasta(v.fecha);
-    var diasTxt = dias===null ? '' : (dias<0 ? Math.abs(dias)+' día(s) vencido' : (dias===0 ? 'Vence hoy' : 'en '+dias+' día(s)'));
-    var colorDias = dias!==null && dias<=3 ? 'egreso' : (dias!==null && dias<=7 ? '' : 'ingreso');
     // Gasto fijo de un mes posterior al actual (típicamente el que se renovó al pagar el de este mes):
     // se ve en otro color para distinguirlo de lo que falta pagar en el mes en curso.
     var esMesSiguiente = esGastoFijoDeMesFuturo(v);
     return '<tr'+(esMesSiguiente?' class="venc-mes-siguiente" title="Gasto fijo de un mes próximo (no del mes en curso)"':'')+'>'+
       '<td data-label="Concepto">'+esc(v.concepto)+(esMesSiguiente?' <span class="tag-mes-siguiente">'+esc(nombreMesCorto(v.fecha))+'</span>':'')+'</td>'+
       '<td class="mono" data-label="Fecha">'+esc(fechaISOaDDMM(v.fecha))+'</td>'+
-      '<td class="mono '+(esMesSiguiente?'':colorDias)+'" data-label="Estado">'+diasTxt+'</td>'+
-      '<td class="mono" data-label="Centro">'+esc(v.centroId?nombreCentro(v.centroId).split(' · ')[0]:'—')+'</td>'+
+      '<td data-label="Estado">'+badgeDias(dias, esMesSiguiente)+'</td>'+
+      '<td data-label="Cuenta">'+chipCentroVenc(v.centroId)+'</td>'+
       '<td class="num mono" data-label="Monto">'+fmtMonto(v.monto)+'</td>'+
       '<td class="actions-cell">'+
-        '<button class="link" data-action="pagar-venc" data-id="'+v.id+'">marcar pagado</button>'+
-        '<button class="link" data-action="edit-venc" data-id="'+v.id+'">editar</button>'+
-        '<button class="link" data-action="del-venc" data-id="'+v.id+'">borrar</button>'+
+        '<button class="secondary venc-pagar" data-action="pagar-venc" data-id="'+v.id+'" title="Marcar pagado"><i class="bi bi-check2"></i> Pagar</button>'+
+        '<button class="icon-btn" data-action="edit-venc" data-id="'+v.id+'" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></button>'+
+        '<button class="icon-btn icon-btn-danger" data-action="del-venc" data-id="'+v.id+'" title="Borrar" aria-label="Borrar"><i class="bi bi-trash"></i></button>'+
       '</td>'+
     '</tr>';
   }
   var rows = lista.map(filaVencPendiente).join('');
-  var theadVenc = '<thead><tr><th>Concepto</th><th>Fecha</th><th>Estado</th><th>Centro</th><th class="num">Monto</th><th></th></tr></thead>';
+  var theadVenc = '<thead><tr><th>Concepto</th><th>Fecha</th><th>Estado</th><th>Cuenta</th><th class="num">Monto</th><th></th></tr></thead>';
 
   // El total del encabezado es lo que falta pagar del mes en curso (y lo vencido); lo de meses próximos va aparte.
   var totalFijos = 0, totalFijosProximos = 0;
@@ -2905,11 +2915,12 @@ function renderVencimientos(){
         '<span class="mono egreso" style="font-weight:600" title="Pendiente del mes en curso">'+fmtMonto(totalFijos)+'</span>'+
         (totalFijosProximos ? '<div class="mono" style="font-size:11px;font-weight:400;color:var(--ink-soft)">próximos meses: '+fmtMonto(totalFijosProximos)+'</div>' : '')+
       '</span></h3>'+
-    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Se renuevan solos: al marcar uno pagado se crea el del mes siguiente con el mismo monto (si cambia, editalo).</div>'+
+    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Se renuevan solos al pagarlos.</div>'+
     '<table class="table tabla-movil">'+theadVenc+'<tbody>'+listaFijos.map(filaVencPendiente).join('')+'</tbody></table>'+
   '</div>' : '';
 
-  var tableHtml = fijosHtml + '<div class="card"><h3>Vencimientos ('+lista.length+')</h3>'+
+  var tableHtml = fijosHtml + '<div class="card"><div class="dolares-tabla-head"><h3 style="margin-bottom:0">Vencimientos ('+lista.length+')</h3>'+
+    '<button data-action="abrir-venc"><i class="bi bi-plus-lg"></i> Vencimiento</button></div>'+
     (lista.length ? '<table class="table tabla-movil">'+theadVenc+'<tbody>'+rows+'</tbody></table>' : '<div class="empty">'+(listaFijos.length ? 'No hay otros vencimientos pendientes.' : 'Todavía no cargaste ningún vencimiento.')+'</div>')+
   '</div>';
 
@@ -2918,18 +2929,18 @@ function renderVencimientos(){
     return '<tr>'+
       '<td data-label="Concepto">'+esc(v.concepto)+'</td>'+
       '<td class="mono" data-label="Fecha">'+esc(fechaISOaDDMM(v.fecha))+'</td>'+
-      '<td class="mono" data-label="Centro">'+esc(v.centroId?nombreCentro(v.centroId).split(' · ')[0]:'—')+'</td>'+
+      '<td data-label="Cuenta">'+chipCentroVenc(v.centroId)+'</td>'+
       '<td class="num mono" data-label="Monto">'+fmtMonto(v.monto)+'</td>'+
       '<td class="actions-cell">'+
-        '<button class="link" data-action="toggle-venc-estado" data-id="'+v.id+'">marcar pendiente</button>'+
-        '<button class="link" data-action="del-venc" data-id="'+v.id+'">borrar</button>'+
+        '<button class="icon-btn" data-action="toggle-venc-estado" data-id="'+v.id+'" title="Volver a pendiente" aria-label="Volver a pendiente"><i class="bi bi-arrow-counterclockwise"></i></button>'+
+        '<button class="icon-btn icon-btn-danger" data-action="del-venc" data-id="'+v.id+'" title="Borrar" aria-label="Borrar"><i class="bi bi-trash"></i></button>'+
       '</td>'+
     '</tr>';
   }).join('');
   var tablePagadosHtml = pagados.length ? '<div class="card">'+
     '<details class="resumen-tarjeta" data-grupo-key="venc-pagados"'+(STATE.gruposAbiertos['venc-pagados']?' open':'')+'>'+
       '<summary><span>Vencimientos pagados ('+pagados.length+')</span></summary>'+
-      '<div style="overflow-x:auto;margin-top:10px"><table class="table tabla-movil"><thead><tr><th>Concepto</th><th>Fecha</th><th>Centro</th><th class="num">Monto</th><th></th></tr></thead><tbody>'+rowsPagados+'</tbody></table></div>'+
+      '<div style="overflow-x:auto;margin-top:10px"><table class="table tabla-movil"><thead><tr><th>Concepto</th><th>Fecha</th><th>Cuenta</th><th class="num">Monto</th><th></th></tr></thead><tbody>'+rowsPagados+'</tbody></table></div>'+
     '</details>'+
   '</div>' : '';
 
@@ -2938,17 +2949,16 @@ function renderVencimientos(){
   var pendientesMov = STATE.movimientos.filter(esMovimientoPendiente).sort(function(a,b){ return (a.fecha||'').localeCompare(b.fecha||''); });
   function filaMovPendiente(m){
     var dias = diasHasta(m.fecha);
-    var diasTxt = dias===null ? '' : (dias===0 ? 'Vence hoy' : 'en '+dias+' día(s)');
     return '<tr>'+
       '<td class="mono" data-label="Fecha">'+esc(fechaISOaDDMM(m.fecha)||m.fecha||'')+'</td>'+
-      '<td class="mono" data-label="Vence">'+diasTxt+'</td>'+
-      '<td class="mono" data-label="Centro">'+esc(nombreCentro(m.centroId)).split(' · ')[0]+'</td>'+
+      '<td data-label="Vence">'+badgeDias(dias)+'</td>'+
+      '<td data-label="Cuenta">'+chipCentroVenc(m.centroId)+'</td>'+
       '<td data-label="Categoría">'+esc(nombreCategoria(m.categoriaId))+'</td>'+
       '<td data-label="Contraparte">'+(m.tarjeta?'<span title="Pagado con tarjeta de crédito"><i class="bi bi-credit-card"></i></span> ':'')+esc(m.proveedor||'')+'</td>'+
       '<td data-label="Detalle">'+esc(m.detalle||'')+'</td>'+
       celdaMonto(m.ingreso, m.egreso)+
-      '<td class="actions-cell"><button class="link" data-action="edit-mov" data-id="'+m.id+'">editar</button>'+
-      '<button class="link" data-action="del-mov" data-id="'+m.id+'">borrar</button></td>'+
+      '<td class="actions-cell"><button class="icon-btn" data-action="edit-mov" data-id="'+m.id+'" title="Editar" aria-label="Editar"><i class="bi bi-pencil"></i></button>'+
+      '<button class="icon-btn icon-btn-danger" data-action="del-mov" data-id="'+m.id+'" title="Borrar" aria-label="Borrar"><i class="bi bi-trash"></i></button></td>'+
     '</tr>';
   }
 
@@ -2976,14 +2986,13 @@ function renderVencimientos(){
       '<button class="secondary" data-action="unificar-resumen-tarjeta" data-id="'+esc(clave)+'" style="font-size:12px;padding:6px 12px">Unificar con el resumen del '+esc(fechaISOaDDMMAAAA(dupRes.fechaDestino))+'</button>'+
     '</div>' : '';
     var dias = diasHasta(g.fecha);
-    var diasTxt = dias===null ? '' : (dias===0 ? 'Vence hoy' : 'en '+dias+' día(s)');
     var nombreCC = g.centroId ? nombreCentro(g.centroId) : '(sin centro asignado)';
     var filasGrupo = g.movs.map(filaMovPendiente).join('');
     var claveAbierto = 'venc-tarjeta|'+clave;
     return '<details class="resumen-tarjeta" data-grupo-key="'+esc(claveAbierto)+'"'+(STATE.gruposAbiertos[claveAbierto]?' open':'')+'>'+
       '<summary>'+
         '<span class="mono">'+esc(fechaISOaDDMM(g.fecha)||g.fecha)+'</span>'+
-        '<span style="color:var(--ink-soft);font-size:12px">'+diasTxt+'</span>'+
+        badgeDias(dias)+
         '<span><i class="bi bi-credit-card"></i> '+esc(nombreCC)+'</span>'+
         '<span style="font-size:12px;color:var(--ink-soft)">'+g.movs.length+' movimiento(s)</span>'+
         (faltantesVenc ? '<span class="por-categorizar" style="font-size:12px;color:var(--danger)" title="Movimientos sin categoría u otro dato obligatorio"><i class="bi bi-exclamation-triangle"></i> '+faltantesVenc+' por categorizar</span>' : '')+
@@ -2991,22 +3000,43 @@ function renderVencimientos(){
         '<span class="mono egreso" style="margin-left:auto;font-weight:600">'+fmtMonto(g.total)+'</span>'+
       '</summary>'+
       avisoDupHtml+
-      '<div style="overflow-x:auto;margin-top:10px"><table class="table tabla-movil"><thead><tr><th>Fecha</th><th>Vence</th><th>Centro</th><th>Categoría</th><th>Contraparte</th><th>Detalle</th><th class="num">Monto</th><th></th></tr></thead><tbody>'+filasGrupo+'</tbody></table></div>'+
+      '<div style="overflow-x:auto;margin-top:10px"><table class="table tabla-movil"><thead><tr><th>Fecha</th><th>Vence</th><th>Cuenta</th><th>Categoría</th><th>Contraparte</th><th>Detalle</th><th class="num">Monto</th><th></th></tr></thead><tbody>'+filasGrupo+'</tbody></table></div>'+
     '</details>';
   }).join('');
 
   var rowsPendientesOtros = pendientesOtros.map(filaMovPendiente).join('');
-  var tablePendientesMovHtml = '<div class="card"><h3>Movimientos con fecha futura ('+pendientesMov.length+')</h3>'+
-    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Movimientos ya cargados (por ejemplo, cuotas de tarjeta) con fecha posterior a hoy. No se cuentan en Saldos todavía; al llegar su fecha van a pasar a verse en Movimientos automáticamente.</div>'+
+  var tablePendientesMovHtml = !pendientesMov.length ? '' : '<div class="card"><h3>Tarjetas y movimientos con fecha futura ('+pendientesMov.length+')</h3>'+
+    '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:10px">Ya cargados, con fecha posterior a hoy (por ejemplo, cuotas de tarjeta). Pasan solos a Movimientos cuando llega su fecha.</div>'+
     (gruposTarjetaHtml ? gruposTarjetaHtml : '')+
     (pendientesOtros.length ? ''+
       (gruposTarjetaHtml ? '<div style="font-size:11px;color:var(--ink-soft);margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em">Otros movimientos pendientes</div>' : '')+
-      '<table class="table tabla-movil"><thead><tr><th>Fecha</th><th>Vence</th><th>Centro</th><th>Categoría</th><th>Contraparte</th><th>Detalle</th><th class="num">Monto</th><th></th></tr></thead><tbody>'+rowsPendientesOtros+'</tbody></table>'
+      '<table class="table tabla-movil"><thead><tr><th>Fecha</th><th>Vence</th><th>Cuenta</th><th>Categoría</th><th>Contraparte</th><th>Detalle</th><th class="num">Monto</th><th></th></tr></thead><tbody>'+rowsPendientesOtros+'</tbody></table>'
       : '')+
-    (!pendientesMov.length ? '<div class="empty">No hay movimientos con fecha futura.</div>' : '')+
   '</div>';
 
-  return formHtml + tableHtml + tablePendientesMovHtml + tablePagadosHtml;
+  // ---------- Indicadores: cuánto hay que pagar ----------
+  var mesActual = fechaHoyISO().slice(0,7);
+  var vencidos = 0, cantVencidos = 0, semana = 0, cantSemana = 0, delMes = 0, cantDelMes = 0;
+  pendientesTodos.forEach(function(v){
+    var d = diasHasta(v.fecha), monto = Number(v.monto)||0;
+    if(d!==null && d<0){ vencidos += monto; cantVencidos++; }
+    else if(d!==null && d<=7){ semana += monto; cantSemana++; }
+    if((v.fecha||'').slice(0,7) <= mesActual){ delMes += monto; cantDelMes++; }
+  });
+  var proximoResumen = gruposTarjetaOrden.length ? gruposTarjetaMap[gruposTarjetaOrden[0]] : null;
+  var totalTarjetas = gruposTarjetaOrden.reduce(function(a,k){ return a+gruposTarjetaMap[k].total; }, 0);
+  function cant(n, sing, plur){ return n+' '+(n===1?sing:plur); }
+  var kpis = '<div class="saldos-kpis">'+
+    '<div class="summary-card"><div class="label">Vencido</div><div class="value'+(vencidos?' egreso':'')+'">'+fmtMonto(vencidos)+'</div>'+
+      '<div class="saldos-sub">'+(cantVencidos ? cant(cantVencidos,'vencimiento sin pagar','vencimientos sin pagar') : 'Nada vencido')+'</div></div>'+
+    '<div class="summary-card"><div class="label">Próximos 7 días</div><div class="value">'+fmtMonto(semana)+'</div>'+
+      '<div class="saldos-sub">'+(cantSemana ? cant(cantSemana,'vencimiento','vencimientos') : 'Nada en la semana')+'</div></div>'+
+    '<div class="summary-card"><div class="label">Falta pagar este mes</div><div class="value">'+fmtMonto(delMes)+'</div>'+
+      '<div class="saldos-sub">'+(cantDelMes ? cant(cantDelMes,'vencimiento','vencimientos')+', incluido lo vencido' : 'Todo pagado')+'</div></div>'+
+    (proximoResumen ? '<div class="summary-card"><div class="label">Tarjetas</div><div class="value">'+fmtMonto(totalTarjetas)+'</div>'+
+      '<div class="saldos-sub">Próximo resumen: '+esc(fechaISOaDDMM(proximoResumen.fecha))+' · '+fmtMonto(proximoResumen.total)+'</div></div>' : '')+
+  '</div>';
+  return kpis + tableHtml + tablePendientesMovHtml + tablePagadosHtml;
 }
 
 // ===================== SALDOS =====================
@@ -4563,7 +4593,7 @@ function bindEvents(){
   document.querySelectorAll('.tab').forEach(function(t){
     t.addEventListener('click', function(){
       var tabId = t.getAttribute('data-tab');
-      STATE.activeTab = tabId; STATE.editing = null; STATE.movDraft = null; STATE.usdtDraft = null; STATE.usdtFormMsg = null; STATE.usdtIngresoOpcionalesAbierto = false; STATE.usdtFormAbierto = false; STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = false; STATE.nuevoMovAbierto = false; STATE.menuMovilAbierto = false; STATE.multiSelectAbierto = null; STATE.bulkEditMovAbierto = false; STATE.movSeleccionados = [];
+      STATE.activeTab = tabId; STATE.editing = null; STATE.movDraft = null; STATE.usdtDraft = null; STATE.usdtFormMsg = null; STATE.usdtIngresoOpcionalesAbierto = false; STATE.usdtFormAbierto = false; STATE.vencFormAbierto = false; STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = false; STATE.nuevoMovAbierto = false; STATE.menuMovilAbierto = false; STATE.multiSelectAbierto = null; STATE.bulkEditMovAbierto = false; STATE.movSeleccionados = [];
       render();
       // Primera vez que se entra a USDT (o a Resumen/Saldos/Flujo, que valúan a la cotización de hoy el USDT de
       // sueldo todavía sin vender) en esta sesión: traer la cotización sola, sin que haya que tocar "Actualizar".
@@ -5045,6 +5075,7 @@ async function handleAction(action, id){
     STATE.bulkEditMovAbierto = false; STATE.bulkEditMovMsg = null;
     STATE.usdtFormMsg = null; STATE.movFieldErrors = null; STATE.usdtFormAbierto = false; STATE.usdtIngresoOpcionalesAbierto = false;
     STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = false;
+    STATE.vencFormAbierto = false; STATE.vencFormMsg = null;
     render(); return;
   }
   if(action==='abrir-nuevo-mov'){
@@ -5680,7 +5711,8 @@ async function handleAction(action, id){
   }
 
   // ---- VENCIMIENTOS ----
-  if(action==='edit-venc'){ STATE.editing = {type:'venc', id:id}; STATE.vencFormMsg = null; render(); return; }
+  if(action==='edit-venc'){ STATE.editing = {type:'venc', id:id}; STATE.vencFormMsg = null; STATE.vencFormAbierto = false; render(); return; }
+  if(action==='abrir-venc'){ STATE.editing = null; STATE.vencFormMsg = null; STATE.vencFormAbierto = true; render(); return; }
   if(action==='del-venc'){
     STATE.confirmState = { message:'¿Borrar este vencimiento?', action:'del-venc-do', id:id };
     render(); return;
@@ -5723,6 +5755,7 @@ async function handleAction(action, id){
         STATE.vencimientos.push(nuevoV);
       }
       STATE.editing = null;
+      STATE.vencFormAbierto = false;
     }catch(e){ STATE.dbError = 'No se pudo guardar el vencimiento: '+(e.message||e); }
     render(); return;
   }

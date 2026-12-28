@@ -12,6 +12,7 @@ describe('Vencimientos', () => {
     win.sb = sbMock.client;
     win.STATE.activeTab = 'vencimientos';
     win.render();
+    win.handleAction('abrir-venc'); // el alta se abre en un modal con "+ Vencimiento"
   });
 
   it('valida concepto y fecha obligatorios', async () => {
@@ -206,5 +207,49 @@ describe('Aviso de vencimientos próximos', () => {
     }
     expect(win.document.getElementById('app').innerHTML).not.toContain('Próximo vencimiento');
     restoreNow();
+  });
+});
+
+describe('Vencimientos: indicadores y estado', () => {
+  let win, restore;
+  beforeEach(() => {
+    win = loadApp();
+    restore = mockNow(win, '2026-11-06T12:00:00');
+    seedBase(win);
+    win.sb = mockSb().client;
+    win.STATE.activeTab = 'vencimientos';
+    win.STATE.vencimientos = [
+      { id: 'v1', concepto: 'ABL', fecha: '2026-11-01', monto: 25000, centroId: 'c-ef', estado: 'pendiente' },   // vencido
+      { id: 'v2', concepto: 'Luz', fecha: '2026-11-10', monto: 70000, centroId: 'c-ef', estado: 'pendiente' },   // en la semana
+      { id: 'v3', concepto: 'Colegio', fecha: '2026-11-28', monto: 400000, centroId: 'c-ea', estado: 'pendiente' }, // este mes
+      { id: 'v4', concepto: 'Seguro', fecha: '2026-12-15', monto: 90000, centroId: 'c-ef', estado: 'pendiente' }, // mes que viene
+      { id: 'v5', concepto: 'Gas', fecha: '2026-11-02', monto: 30000, centroId: 'c-ef', estado: 'pagado' }        // pagado: no cuenta
+    ];
+  });
+
+  it('muestra lo vencido, lo de la semana y lo que falta pagar del mes', () => {
+    win.render();
+    const tarjetas = [...win.document.querySelectorAll('.saldos-kpis .summary-card')].map(c => c.textContent);
+    expect(tarjetas[0]).toContain('Vencido');
+    expect(tarjetas[0]).toContain('25.000,00');
+    expect(tarjetas[1]).toContain('70.000,00');
+    expect(tarjetas[2]).toContain('495.000,00'); // 25.000 + 70.000 + 400.000
+    restore();
+  });
+
+  it('el estado es una etiqueta de color según cuánto falta', () => {
+    win.render();
+    const badge = (concepto) => [...win.document.querySelectorAll('#app tbody tr')].find(tr => tr.textContent.includes(concepto)).querySelector('.venc-badge');
+    expect(badge('ABL').classList.contains('vencido')).toBe(true);
+    expect(badge('ABL').textContent).toBe('Vencido hace 5 días');
+    expect(badge('Luz').classList.contains('pronto')).toBe(true);
+    expect(badge('Colegio').className).toBe('venc-badge');
+    restore();
+  });
+
+  it('sin movimientos con fecha futura no muestra esa tarjeta vacía', () => {
+    win.render();
+    expect(win.document.getElementById('app').textContent).not.toContain('con fecha futura');
+    restore();
   });
 });

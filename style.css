@@ -536,6 +536,11 @@ footer.small{ margin-top:28px; font-size:11px; color:var(--ink-soft); text-align
    etiqueta del mes, para no confundirlos con lo que falta pagar del mes en curso. */
 tr.venc-mes-siguiente td{ color:var(--ink-soft); background:var(--bg); }
 tr.venc-mes-siguiente td.num{ color:var(--ink-soft); }
+/* Estado de un vencimiento: vencido (rojo), en la semana (amarillo), más adelante (neutro) */
+.venc-badge{ display:inline-block; font-size:11px; font-weight:500; padding:2px 8px; border-radius:999px; background:var(--track); color:var(--ink-soft); white-space:nowrap; }
+.venc-badge.vencido{ background:var(--danger-soft); color:var(--danger); }
+.venc-badge.pronto{ background:var(--warning-soft); color:var(--warning); }
+button.venc-pagar{ font-size:12px; padding:4px 10px; margin-right:4px; }
 .tag-mes-siguiente{ display:inline-block; font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; padding:1px 6px; border-radius:999px; border:1px solid var(--ink-soft); color:var(--ink-soft); margin-left:4px; vertical-align:middle; }
 
 /* Resumen: el Saldo del período es la cifra protagonista; Ingresos/Egresos/Inversión quedan secundarios. */
