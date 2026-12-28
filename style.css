@@ -402,6 +402,17 @@ button.saldo-fila.saldos-control-item{ width:auto; margin:0; border:1px solid va
 .saldos-como{ font-size:12px; color:var(--ink-soft); margin-top:4px; }
 .saldos-como summary{ cursor:pointer; width:max-content; }
 .saldos-como > div{ margin-top:6px; max-width:760px; }
+button.saldo-fila.activa{ background:var(--accent-soft); }
+button.saldo-fila.activa .saldo-fila-nombre{ color:var(--accent); font-weight:500; }
+
+/* Dólares: cotización + acciones bajo los indicadores; filtros junto al título de la tabla */
+.dolares-barra{ display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+.dolares-cotizacion{ font-size:12px; color:var(--ink-soft); display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
+.dolares-cotizacion b{ color:var(--ink); font-weight:600; }
+.dolares-acciones{ display:flex; gap:8px; flex-wrap:wrap; }
+.dolares-tabla-head{ display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+.dolares-filtros{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.dolares-filtros select{ font-size:12px; padding:5px 8px; width:auto; }
 .entidad-logo-wrap{ background:#fff; border-radius:6px; padding:4px 6px; display:inline-flex; align-items:center; flex-shrink:0; }
 .entidad-logo{ height:24px; width:auto; max-width:84px; object-fit:contain; }
 

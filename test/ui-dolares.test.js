@@ -24,6 +24,7 @@ describe('Dólares', () => {
     win.sb = sbMock.client;
     win.STATE.activeTab = 'dolares';
     win.render();
+    win.handleAction('abrir-dolares', 'compra'); // el formulario se abre en un modal con "+ Compra"
   });
 
   it('una compra crea el movimiento en USD y el egreso en pesos vinculado', async () => {
@@ -164,5 +165,90 @@ describe('ABM: moneda del Centro de Costo', () => {
     await win.handleAction('save-centro', '');
     expect(win.STATE.centros.find(c => c.codigo === 'DA').moneda).toBe('USD');
     expect(sbMock.calls[0].rows.moneda).toBe('USD');
+  });
+});
+
+describe('Dólares: costo promedio, resultado y pantalla', () => {
+  let win;
+  const usd = (id, centroId, ingreso, egreso, cambioId = '', fecha = '2026-01-10') => ({ id, fecha, centroId, categoriaId: cambioId ? 'cat-inv' : '', subcategoriaId: '', proveedor: '', detalle: '', ingreso, egreso, moneda: 'USD', cambioId });
+  const ars = (id, ingreso, egreso, cambioId, fecha = '2026-01-10') => ({ id, fecha, centroId: 'c-ef', categoriaId: 'cat-inv', subcategoriaId: '', proveedor: '', detalle: '', ingreso, egreso, moneda: 'ARS', cambioId });
+  beforeEach(() => {
+    win = loadApp();
+    seedDolares(win);
+    win.sb = mockSb().client;
+  });
+
+  it('costo promedio de lo que tenés: las compras lo recalculan, las ventas salen al promedio', () => {
+    win.STATE.movimientosUsd = [
+      usd('u0', 'c-da', 800, 0, '', '2026-01-01'),        // saldo inicial, sin costo
+      usd('u1', 'c-da', 500, 0, 'k1', '2026-01-10'),      // compra 500 a 1.225
+      usd('u2', 'c-da', 300, 0, 'k2', '2026-01-15'),      // compra 300 a 1.220
+      usd('u3', 'c-da', 0, 100, 'k3', '2026-01-20')       // venta 100 a 1.210
+    ];
+    win.STATE.movimientos = [ars('a1', 0, 612500, 'k1'), ars('a2', 0, 366000, 'k2'), ars('a3', 121000, 0, 'k3')];
+    const c = win.calcularCostoUsd();
+    expect(c.promedio).toBeCloseTo(1223.125, 6);
+    // la venta sale mitad del pozo con costo y mitad del que no tiene (había 800 y 800)
+    expect(c.conCosto).toBeCloseTo(750, 6);
+    expect(c.sinCosto).toBeCloseTo(750, 6);
+    expect(c.realizado).toBeCloseTo(60500 - 50 * 1223.125, 6);
+  });
+
+  it('comprar, vender todo y volver a comprar: el promedio es el de la última compra', () => {
+    win.STATE.movimientosUsd = [usd('u1', 'c-da', 1000, 0, 'k1', '2026-01-01'), usd('u2', 'c-da', 0, 1000, 'k2', '2026-01-05'), usd('u3', 'c-da', 100, 0, 'k3', '2026-01-09')];
+    win.STATE.movimientos = [ars('a1', 0, 1000000, 'k1'), ars('a2', 1100000, 0, 'k2'), ars('a3', 0, 150000, 'k3')];
+    const c = win.calcularCostoUsd();
+    expect(c.promedio).toBe(1500);
+    expect(c.realizado).toBe(100000);
+  });
+
+  it('las transferencias entre cuentas no cambian el costo', () => {
+    win.STATE.movimientosUsd = [usd('u1', 'c-da', 100, 0, 'k1'),
+      Object.assign(usd('t1', 'c-da', 0, 40), { categoriaId: 'cat-tec' }), Object.assign(usd('t2', 'c-ef', 40, 0), { categoriaId: 'cat-tec' })];
+    win.STATE.movimientos = [ars('a1', 0, 120000, 'k1')];
+    const c = win.calcularCostoUsd();
+    expect(c.promedio).toBe(1200);
+    expect(c.conCosto).toBe(100);
+    expect(c.sinCosto).toBe(0);
+  });
+
+  it('muestra costo promedio y resultado contra el blue', () => {
+    win.STATE.movimientosUsd = [usd('u1', 'c-da', 100, 0, 'k1')];
+    win.STATE.movimientos = [ars('a1', 0, 120000, 'k1')];
+    win.STATE.dolarBlueCompra = 1300; win.STATE.dolarBlueVenta = 1320;
+    win.STATE.activeTab = 'dolares';
+    win.render();
+    const texto = win.document.getElementById('app').textContent;
+    expect(texto).toContain('Costo promedio');
+    expect(texto).toContain('1.200,00');
+    expect(texto).toContain('+10.000,00'); // 100 × (1.300 − 1.200)
+  });
+
+  it('"+ Venta" abre el formulario en un modal con el tipo elegido, y Cancelar lo cierra', () => {
+    win.STATE.activeTab = 'dolares';
+    win.render();
+    expect(win.document.getElementById('f-usd-tipo')).toBeNull();
+    win.document.querySelector('[data-action="abrir-dolares"][data-id="venta"]').click();
+    expect(win.document.querySelector('.modal-card h2').textContent).toBe('Vender dólares');
+    expect(win.document.getElementById('f-usd-tipo').value).toBe('venta');
+    win.document.querySelector('.modal-card [data-action="cancel-edit"]').click();
+    expect(win.document.getElementById('f-usd-tipo')).toBeNull();
+  });
+
+  it('clic en una cuenta filtra la tabla, y el filtro de tipo también', () => {
+    win.STATE.movimientosUsd = [usd('u1', 'c-da', 100, 0, 'k1'), usd('u2', 'c-ef', 50, 0), usd('u3', 'c-da', 0, 10)];
+    win.STATE.movimientos = [ars('a1', 0, 120000, 'k1')];
+    win.STATE.activeTab = 'dolares';
+    win.render();
+    const filasTabla = () => win.document.querySelectorAll('#app table tbody tr').length;
+    expect(filasTabla()).toBe(3);
+    win.document.querySelector('.saldo-fila[data-action="filtrar-dolares-centro"][data-id="c-da"]').click();
+    expect(filasTabla()).toBe(2);
+    const selTipo = win.document.getElementById('usd-filtro-tipo');
+    selTipo.value = 'compra';
+    selTipo.dispatchEvent(new win.Event('change', { bubbles: true }));
+    expect(filasTabla()).toBe(1);
+    win.document.querySelector('[data-action="limpiar-filtros-dolares"]').click();
+    expect(filasTabla()).toBe(3);
   });
 });

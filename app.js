@@ -18,7 +18,7 @@ var STATE = { centros: [], categorias: [], subcategorias: [], movimientos: [], v
   tema: (function(){ try{ return localStorage.getItem('controlTema')==='oscuro' ? 'oscuro' : 'claro'; }catch(e){ return 'claro'; } })(),
   menuUsuarioAbierto:false, usdtFormMsg:null, usdtDraft:null, usdtIngresoOpcionalesAbierto:false,
   usdtCotizacionBid:null, usdtCotizacionActualizada:null, usdtCotizacionError:null, usdtCotizacionCargando:false,
-  dolaresDraft:null, dolaresFormMsg:null, dolarBlueCompra:null, dolarBlueVenta:null, dolarBlueActualizada:null, dolarBlueError:null, dolarBlueCargando:false,
+  dolaresDraft:null, dolaresFormMsg:null, dolaresFormAbierto:false, dolaresFiltroCentro:'', dolaresFiltroTipo:'', dolarBlueCompra:null, dolarBlueVenta:null, dolarBlueActualizada:null, dolarBlueError:null, dolarBlueCargando:false,
   deudaFormMsg:null, flujoVentana:'6m', flujoHorizonte:12, filtrosMovAbiertos:false };
 var MOV_PAGE_SIZE = 50;
 var REGLAS_PAGE_SIZE = 15;
@@ -4080,28 +4080,26 @@ function calcularSaldosUsd(){
 }
 // Grupos Franco / Ana / Otros con el saldo en USD de cada CC (mismo formato que Saldos en pesos).
 function saldosUsdGruposHtml(s){
-  function grupo(titulo, total, filasGrupo, extraHtml){
-    if(!filasGrupo.length && !extraHtml) return '';
-    var items = filasGrupo.map(function(f){
-      return '<div class="saldo-item">'+
-        '<div class="saldo-item-encabezado">'+
-          '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1">'+renderChip(f.codigo, colorCentro(f.id), colorTextoCentro(f.id))+'<span class="saldo-item-nombre"> · '+esc(f.nombre)+'</span></div>'+
-          '<div style="display:flex;align-items:center;gap:10px;flex-shrink:0">'+logoEntidadHtml(f)+'</div>'+
-        '</div>'+
-        '<div class="saldo-item-monto">'+fmtUsd(f.saldo)+'</div>'+
-      '</div>';
-    }).join('');
-    return '<div class="saldos-grupo">'+
-      '<div class="saldos-grupo-encabezado"><div class="saldos-grupo-titulo">'+esc(titulo)+'</div><div class="saldos-grupo-total">'+fmtUsd(total)+'</div></div>'+
-      items+(extraHtml||'')+
-    '</div>';
+  var filtro = STATE.dolaresFiltroCentro;
+  function filaCuenta(id, chip, nombre, logo, saldo){
+    var activa = filtro && filtro===id;
+    return '<button type="button" class="saldo-fila'+(activa?' activa':'')+'" data-action="filtrar-dolares-centro" data-id="'+esc(id)+'" title="'+(activa?'Mostrar todos los movimientos':'Ver solo los movimientos de esta cuenta')+'">'+
+      chip+'<span class="saldo-fila-nombre">'+esc(nombre)+'</span>'+logo+
+      '<span class="saldo-fila-monto mono'+(saldo<0?' egreso':'')+'">'+fmtUsd(saldo)+'</span>'+
+    '</button>';
   }
-  var extraSinCentro = s.saldoSinCentro !== 0 ? '<div class="saldo-item"><div class="saldo-item-nombre">Movimientos en dólares sin Centro de Costo</div><div class="saldo-item-monto">'+fmtUsd(s.saldoSinCentro)+'</div></div>' : '';
-  return '<div class="saldos-grupos">'+
-    grupo('Franco', s.totalFranco, s.filas.filter(function(f){ return f.titular==='Franco'; }))+
-    grupo('Ana', s.totalAna, s.filas.filter(function(f){ return f.titular==='Ana'; }))+
-    grupo('Otros', s.totalOtros, s.filas.filter(function(f){ return f.titular==='Otros'; }), extraSinCentro)+
-  '</div>';
+  var columnas = ['Franco','Ana','Otros'].map(function(t){
+    var filas = s.filas.filter(function(f){ return f.titular===t; });
+    var sinCentro = t==='Otros' && s.saldoSinCentro !== 0;
+    if(!filas.length && !sinCentro) return '';
+    var total = filas.reduce(function(a,f){ return a+f.saldo; }, 0) + (sinCentro ? s.saldoSinCentro : 0);
+    return '<div class="saldos-col">'+
+      '<div class="saldos-col-head"><span class="saldos-col-titulo">'+esc(t)+'</span><span class="saldos-col-total mono'+(total<0?' egreso':'')+'">'+fmtUsd(total)+'</span></div>'+
+      filas.map(function(f){ return filaCuenta(f.id, renderChip(f.codigo, colorCentro(f.id), colorTextoCentro(f.id)), f.nombre, logoEntidadHtml(f), f.saldo); }).join('')+
+      (sinCentro ? filaCuenta('__vacio__', '<span class="chip" style="background:var(--warning-soft);color:var(--warning)">Sin cuenta</span>', 'Movimientos sin Centro de Costo', '', s.saldoSinCentro) : '')+
+    '</div>';
+  }).join('');
+  return '<div class="saldos-columnas">'+columnas+'</div>';
 }
 // Cotización del dólar blue (ARS) vía DolarApi (pública, sin key, CORS abierto). La tenencia se valúa
 // a "compra" (lo que te pagan si vendés hoy); "venta" es lo que pagás si comprás.
@@ -4124,13 +4122,6 @@ async function obtenerDolarBlue(){
   }
   STATE.dolarBlueCargando = false;
   render();
-}
-function dolarBlueInfoHtml(){
-  return '<div style="font-size:11px;color:var(--ink-soft);margin-top:4px">'+
-    (STATE.dolarBlueCompra ? 'Blue: compra $'+fmtMonto(STATE.dolarBlueCompra)+' / venta $'+fmtMonto(STATE.dolarBlueVenta)+' · actualizada a las '+STATE.dolarBlueActualizada.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})+' — ' : '')+
-    '<button class="link" data-action="actualizar-dolar-blue" style="padding:0;font-size:11px">↻ Actualizar</button>'+
-    (STATE.dolarBlueError ? '<div style="color:var(--danger);margin-top:2px">'+esc(STATE.dolarBlueError)+'</div>' : '')+
-  '</div>';
 }
 function getDolaresFormValues(){
   function v(id){ return (document.getElementById(id)||{}).value || ''; }
@@ -4158,26 +4149,26 @@ function campoDolares(e, editando){
   var camposCambio = esCambio ? ''+
     '<div class="fields-row" style="margin-top:10px">'+
       '<div class="field"><label>'+(e.tipo==='compra'?'Pesos pagados (ARS)':'Pesos recibidos (ARS)')+'</label><input type="number" step="0.01" min="0" id="f-usd-monto-ars" value="'+esc(e.montoArs)+'" style="width:150px">'+sugerencia+'</div>'+
-      '<div class="field"><label>'+(e.tipo==='compra'?'CC de donde salen los pesos':'CC donde entran los pesos')+'</label><select id="f-usd-centro-ars"><option value="">Elegir...</option>'+optsCentro(centrosOrdenados(), e.centroArsId)+'</select></div>'+
+      '<div class="field"><label>'+(e.tipo==='compra'?'Pagado desde (cuenta en pesos)':'Cobrado en (cuenta en pesos)')+'</label><select id="f-usd-centro-ars"><option value="">Elegir...</option>'+optsCentro(centrosOrdenados(), e.centroArsId)+'</select></div>'+
     '</div>' : '';
   var campoDestino = esTec ? ''+
     '<div class="fields-row" style="margin-top:10px">'+
-      '<div class="field"><label>CC en dólares destino (transferencia, opcional)</label><select id="f-usd-centro-destino"><option value="">Elegir...</option>'+
+      '<div class="field"><label>Cuenta en dólares destino (transferencia, opcional)</label><select id="f-usd-centro-destino"><option value="">Elegir...</option>'+
         optsCentro(centrosDolaresOrdenados().filter(function(c){ return c.id!==e.centroId; }), e.centroDestinoId)+'</select></div>'+
       '<div class="field" style="flex:1 1 260px;justify-content:flex-end"><div style="font-size:11px;color:var(--ink-soft);padding-bottom:8px">'+(editando ?
-        'Si lo completás, se crea un movimiento espejo nuevo en ese CC (misma fecha y categoría, misma cantidad, tipo contrario). No hace falta si ya lo cargaste.' :
-        'Si lo completás, se crea automáticamente el movimiento espejo en ese CC (misma fecha y categoría, misma cantidad, tipo contrario). Si lo dejás vacío, se carga solo este movimiento.'
+        'Si la completás, se crea un movimiento espejo nuevo en esa cuenta (misma fecha y categoría, misma cantidad, tipo contrario). No hace falta si ya lo cargaste.' :
+        'Si la completás, se crea automáticamente el movimiento espejo en esa cuenta (misma fecha y categoría, misma cantidad, tipo contrario). Si lo dejás vacío, se carga solo este movimiento.'
       )+'</div></div>'+
     '</div>' : '';
   var catTec = categoriaTecUsd();
   var filaCategoria = esTransf ? ''+
     '<div class="fields-row" style="margin-top:10px">'+
-      '<div class="field"><label>CC en dólares destino (donde entran)</label><select id="f-usd-centro-destino"><option value="">Elegir...</option>'+
+      '<div class="field"><label>Cuenta en dólares destino (donde entran)</label><select id="f-usd-centro-destino"><option value="">Elegir...</option>'+
         optsCentro(centrosDolaresOrdenados().filter(function(c){ return c.id!==e.centroId; }), e.centroDestinoId)+'</select></div>'+
       '<div class="field"><label>Detalle (opcional)</label><input type="text" id="f-usd-detalle" value="'+esc(e.detalle)+'" style="width:200px"></div>'+
     '</div>'+
     '<div style="font-size:11px;color:var(--ink-soft);margin-top:8px">'+(catTec ?
-      'Se crean dos movimientos con la categoría '+esc(catTec.nombre)+': un gasto en el CC origen y un ingreso en el CC destino.' :
+      'Se crean dos movimientos con la categoría '+esc(catTec.nombre)+': un gasto en la cuenta de origen y un ingreso en la de destino.' :
       'Para usar este tipo creá primero una categoría de tipo TEC en ABM → Categorías.')+'</div>'
   : ''+
     '<div class="fields-row" style="margin-top:10px">'+
@@ -4195,58 +4186,171 @@ function campoDolares(e, editando){
       '</select></div>'+
       '<div class="field"><label>Fecha</label><input type="date" id="f-usd-fecha" value="'+esc(e.fecha)+'"></div>'+
       '<div class="field"><label>Cantidad (US$)</label><input type="number" step="0.01" min="0" id="f-usd-cantidad" value="'+esc(e.cantidad)+'" style="width:130px"></div>'+
-      '<div class="field"><label>'+(esTransf?'CC en dólares origen (de donde salen)':'CC en dólares')+'</label><select id="f-usd-centro"><option value="">Elegir...</option>'+optsCentro(centrosDolaresOrdenados(), e.centroId)+'</select></div>'+
+      '<div class="field"><label>'+(esTransf?'Cuenta en dólares origen (de donde salen)':'Cuenta en dólares')+'</label><select id="f-usd-centro"><option value="">Elegir...</option>'+optsCentro(centrosDolaresOrdenados(), e.centroId)+'</select></div>'+
     '</div>'+
     camposCambio+
     filaCategoria+
     campoDestino+
     (esCambio ? '<div style="font-size:11px;color:var(--ink-soft);margin-top:8px">Al guardar se crea (o actualiza) también el '+(e.tipo==='compra'?'egreso':'ingreso')+' en pesos en Movimientos, con la misma categoría. Para que no cuente como gasto o ingreso en Resumen, usá una categoría de tipo Inversión o Solo control.</div>' : '');
 }
+// Costo promedio ponderado de los dólares que todavía tenés (método del costo promedio):
+// - una compra suma dólares y los pesos pagados al pozo "con costo";
+// - un ingreso sin compra (saldo inicial, cobro en USD) suma al pozo "sin costo";
+// - una venta o un gasto sacan dólares de los dos pozos en proporción, al costo promedio (no lo cambian);
+//   en las ventas, la diferencia entre los pesos cobrados y ese costo es el resultado realizado;
+// - las TEC (transferencias entre cuentas propias) no cambian nada.
+// Los movimientos con fecha futura no cuentan, igual que en el saldo.
+function calcularCostoUsd(){
+  var orden = new Map();
+  STATE.movimientosUsd.forEach(function(m, i){ orden.set(m, i); });
+  var lista = STATE.movimientosUsd.filter(function(m){ return !esMovimientoPendiente(m) && !esTipoCategoria(m.categoriaId, 'tec'); })
+    .sort(function(a,b){ return (a.fecha||'').localeCompare(b.fecha||'') || (orden.get(a)-orden.get(b)); });
+  var conCosto = 0, costo = 0, sinCosto = 0, realizado = 0, hayVentas = false;
+  lista.forEach(function(m){
+    var tipo = tipoMovimientoUsd(m);
+    var cant = montoMovimiento(m);
+    var par = movimientoPesosDeCambio(m);
+    if(!cant) return;
+    if(tipo==='compra' && par){ conCosto += cant; costo += montoMovimiento(par); return; }
+    if(tipo==='compra' || tipo==='ingreso'){ sinCosto += cant; return; }
+    // venta o gasto: sale en proporción de cada pozo
+    var total = conCosto + sinCosto;
+    var fraccion = total > 0 ? Math.min(1, conCosto/total) : 0;
+    var promedio = conCosto > 0 ? costo/conCosto : 0;
+    var salenConCosto = Math.min(conCosto, cant*fraccion);
+    var costoQueSale = salenConCosto*promedio;
+    if(tipo==='venta' && par){ realizado += montoMovimiento(par)*(cant ? salenConCosto/cant : 0) - costoQueSale; hayVentas = true; }
+    conCosto -= salenConCosto; costo -= costoQueSale;
+    sinCosto = Math.max(0, sinCosto - (cant - salenConCosto));
+    if(conCosto < 0.005){ conCosto = 0; costo = 0; }
+  });
+  return { conCosto:conCosto, costo:costo, promedio: conCosto > 0 ? costo/conCosto : null, sinCosto:sinCosto, realizado:realizado, hayVentas:hayVentas };
+}
 function renderDolares(){
   var s = calcularSaldosUsd();
-  var editing = STATE.editing && STATE.editing.type==='usd' ? STATE.movimientosUsd.find(function(x){ return x.id===STATE.editing.id; }) : null;
-  var editingNormalizado = null;
-  if(editing){
-    var parEd = movimientoPesosDeCambio(editing);
-    editingNormalizado = {
-      tipo: tipoMovimientoUsd(editing), fecha: editing.fecha, cantidad: montoMovimiento(editing), centroId: editing.centroId,
-      montoArs: parEd ? montoMovimiento(parEd) : '', centroArsId: parEd ? parEd.centroId : '',
-      categoriaId: editing.categoriaId, subcategoriaId: editing.subcategoriaId, detalle: editing.detalle
-    };
-  }
-  var e = STATE.dolaresDraft || editingNormalizado || {tipo:'compra', fecha:fechaHoyISO(), cantidad:'', centroId:'', montoArs:'', centroArsId:'', categoriaId:'', subcategoriaId:'', detalle:''};
+  var costo = calcularCostoUsd();
+  var blue = STATE.dolarBlueCompra;
+  var hayCuentas = centrosDolaresOrdenados().length > 0;
 
-  var formHtml = '';
-  if(editing){
+  // ---------- Formulario (modal): alta con "+ Compra"/"+ Venta"/"Otro", o edición ----------
+  var editing = STATE.editing && STATE.editing.type==='usd' ? STATE.movimientosUsd.find(function(x){ return x.id===STATE.editing.id; }) : null;
+  if(editing || (STATE.dolaresFormAbierto && hayCuentas)){
+    var editingNormalizado = null;
+    if(editing){
+      var parEd = movimientoPesosDeCambio(editing);
+      editingNormalizado = {
+        tipo: tipoMovimientoUsd(editing), fecha: editing.fecha, cantidad: montoMovimiento(editing), centroId: editing.centroId,
+        montoArs: parEd ? montoMovimiento(parEd) : '', centroArsId: parEd ? parEd.centroId : '',
+        categoriaId: editing.categoriaId, subcategoriaId: editing.subcategoriaId, detalle: editing.detalle
+      };
+    }
+    var e = STATE.dolaresDraft || editingNormalizado || {tipo:'compra', fecha:fechaHoyISO(), cantidad:'', centroId:'', montoArs:'', centroArsId:'', categoriaId:'', subcategoriaId:'', detalle:''};
+    var tituloModal = editing ? 'Editar movimiento en dólares'
+      : ({compra:'Comprar dólares', venta:'Vender dólares'}[e.tipo] || 'Nuevo movimiento en dólares');
     MODAL_HTML = '<div class="modal-overlay" data-modal-backdrop="edit"><div class="modal-card">'+
-      '<h2>Editar movimiento en dólares</h2>'+
-      campoDolares(e, true)+
+      '<h2>'+esc(tituloModal)+'</h2>'+
+      campoDolares(e, !!editing)+
       '<div class="fields-row" style="margin-top:14px">'+
-        '<button data-action="save-dolares" data-id="'+editing.id+'">Guardar cambios</button>'+
+        '<button data-action="save-dolares" data-id="'+(editing?editing.id:'')+'">'+(editing?'Guardar cambios':'Agregar')+'</button>'+
         '<button class="secondary" data-action="cancel-edit">Cancelar</button>'+
       '</div>'+
     '</div></div>';
-  } else {
-    formHtml = '<div class="card">'+
-      '<h2>Nuevo movimiento en dólares</h2>'+
-      (centrosDolaresOrdenados().length ? campoDolares(e)+'<div class="fields-row" style="margin-top:14px"><button data-action="save-dolares" data-id="">Agregar</button></div>'
-        : '<div class="empty">Todavía no hay Centros de Costo en dólares. En ABM → Centros de Costo elegí la moneda "Dólares" (o "Pesos y dólares") para las cuentas que tengan caja en USD.</div>')+
-    '</div>';
   }
 
-  var lista = STATE.movimientosUsd.slice().sort(function(a,b){ return (b.fecha||'').localeCompare(a.fecha||''); });
+  // ---------- Indicadores ----------
+  var titularesTenencia = [['Franco', s.totalFranco], ['Ana', s.totalAna], ['Otros', s.totalOtros]]
+    .filter(function(t){ return Math.abs(t[1]) >= 0.005; })
+    .map(function(t){ return esc(t[0])+' '+fmtUsd(t[1]); });
+  var valorHoyHtml = STATE.dolarBlueCargando && !blue ? '<div class="value saldos-sub" style="font-size:14px">Consultando…</div>'
+    : blue ? '<div class="value">'+fmtMonto(s.totalGeneral*blue)+'</div><div class="saldos-sub">al blue compra $'+fmtMonto(blue)+'</div>'
+    : '<div class="value saldos-sub" style="font-size:14px">Sin cotización</div>';
+  var costoHtml, resultadoHtml;
+  if(costo.promedio !== null){
+    var aclaracion = costo.sinCosto >= 0.005
+      ? 'sobre '+fmtUsd(costo.conCosto)+' de '+fmtUsd(s.totalGeneral)+' · el resto no tiene costo'
+      : 'por dólar, de lo que tenés hoy';
+    costoHtml = '<div class="value">'+fmtMonto(costo.promedio)+'</div><div class="saldos-sub">'+aclaracion+'</div>';
+    if(blue){
+      var resultado = costo.conCosto*blue - costo.costo;
+      var pctRes = costo.costo > 0 ? resultado/costo.costo*100 : 0;
+      resultadoHtml = '<div class="value '+(resultado<0?'egreso':'ingreso')+'">'+(resultado>0?'+':'')+fmtMonto(resultado)+'</div>'+
+        '<div class="saldos-sub">'+(pctRes>0?'+':'')+pctRes.toLocaleString('es-AR',{maximumFractionDigits:1})+'% contra el blue de hoy, si vendieras</div>';
+    } else {
+      resultadoHtml = '<div class="value saldos-sub" style="font-size:14px">Sin cotización</div>';
+    }
+  } else {
+    costoHtml = '<div class="value saldos-sub" style="font-size:14px">—</div><div class="saldos-sub">Todavía no hay compras con los pesos cargados.</div>';
+    resultadoHtml = '<div class="value saldos-sub" style="font-size:14px">—</div>';
+  }
+  if(costo.hayVentas){
+    resultadoHtml += '<div class="saldos-sub">Ventas ya hechas: <span class="'+(costo.realizado<0?'egreso':'ingreso')+'">'+(costo.realizado>0?'+':'')+fmtMonto(costo.realizado)+'</span></div>';
+  }
+  var kpis = '<div class="saldos-kpis">'+
+    '<div class="summary-card"><div class="label">Tenencia</div><div class="value'+(s.totalGeneral<0?' egreso':'')+'">'+fmtUsd(s.totalGeneral)+'</div>'+
+      (titularesTenencia.length > 1 ? '<div class="saldos-sub">'+titularesTenencia.join(' · ')+'</div>' : '')+'</div>'+
+    '<div class="summary-card"><div class="label">Valor hoy en pesos</div>'+valorHoyHtml+'</div>'+
+    '<div class="summary-card"><div class="label">Costo promedio</div>'+costoHtml+'</div>'+
+    '<div class="summary-card"><div class="label">Resultado</div>'+resultadoHtml+'</div>'+
+  '</div>';
+
+  // ---------- Cotización + acciones ----------
+  var barra = '<div class="dolares-barra">'+
+    '<div class="dolares-cotizacion">'+
+      (blue ? 'Blue: compra <b class="mono">$'+fmtMonto(blue)+'</b> · venta <b class="mono">$'+fmtMonto(STATE.dolarBlueVenta)+'</b>'+
+        (STATE.dolarBlueActualizada ? ' · '+STATE.dolarBlueActualizada.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}) : '')
+        : (STATE.dolarBlueCargando ? 'Consultando el blue…' : 'Sin cotización del blue'))+
+      ' <button type="button" class="icon-btn" data-action="actualizar-dolar-blue" title="Actualizar cotización" aria-label="Actualizar cotización"><i class="bi bi-arrow-clockwise"></i></button>'+
+      (STATE.dolarBlueError ? '<div style="color:var(--danger)">'+esc(STATE.dolarBlueError)+'</div>' : '')+
+    '</div>'+
+    (hayCuentas ? '<div class="dolares-acciones">'+
+      '<button data-action="abrir-dolares" data-id="compra"><i class="bi bi-plus-lg"></i> Compra</button>'+
+      '<button data-action="abrir-dolares" data-id="venta"><i class="bi bi-dash-lg"></i> Venta</button>'+
+      '<button class="secondary" data-action="abrir-dolares" data-id="ingreso">Otro movimiento</button>'+
+    '</div>' : '')+
+  '</div>';
+
+  var saldoCuentas = hayCuentas || s.filas.length || s.saldoSinCentro!==0
+    ? saldosUsdGruposHtml(s)
+    : '<div class="card"><div class="empty">Todavía no hay cuentas en dólares. En ABM → Centros de Costo elegí la moneda "Dólares" (o "Pesos y dólares") para las cuentas que tengan dólares.</div></div>';
+
+  // ---------- Movimientos (con filtros por cuenta y por tipo) ----------
+  var fCentro = STATE.dolaresFiltroCentro, fTipo = STATE.dolaresFiltroTipo;
+  var todos = STATE.movimientosUsd.slice().sort(function(a,b){ return (b.fecha||'').localeCompare(a.fecha||''); });
+  var idsCentros = {};
+  STATE.centros.forEach(function(c){ idsCentros[c.id] = true; });
+  var lista = todos.filter(function(m){
+    if(fCentro){
+      var cuenta = (m.centroId && idsCentros[m.centroId]) ? m.centroId : '__vacio__';
+      if(cuenta !== fCentro) return false;
+    }
+    if(fTipo && tipoMovimientoUsd(m) !== fTipo) return false;
+    return true;
+  });
+  var opcionesCuenta = s.filas.map(function(f){ return '<option value="'+f.id+'" '+(fCentro===f.id?'selected':'')+'>'+esc(f.codigo)+' · '+esc(f.nombre)+'</option>'; }).join('')+
+    (s.saldoSinCentro!==0 || fCentro==='__vacio__' ? '<option value="__vacio__" '+(fCentro==='__vacio__'?'selected':'')+'>Sin Centro de Costo</option>' : '');
+  var filtros = '<div class="dolares-filtros">'+
+    '<select id="usd-filtro-centro" aria-label="Filtrar por cuenta"><option value="">Todas las cuentas</option>'+opcionesCuenta+'</select>'+
+    '<select id="usd-filtro-tipo" aria-label="Filtrar por tipo"><option value="">Todos los tipos</option>'+
+      ['compra','venta','ingreso','egreso'].map(function(t){ return '<option value="'+t+'" '+(fTipo===t?'selected':'')+'>'+TIPOS_USD_CORTO[t]+'</option>'; }).join('')+
+    '</select>'+
+    (fCentro || fTipo ? '<button type="button" class="link" data-action="limpiar-filtros-dolares">Limpiar</button>' : '')+
+  '</div>';
   var rows = lista.map(function(m){
     var tipo = tipoMovimientoUsd(m);
     var entra = tipo==='compra' || tipo==='ingreso';
     var cant = montoMovimiento(m);
     var par = movimientoPesosDeCambio(m);
     var montoArs = par ? montoMovimiento(par) : 0;
+    // En una compra los pesos salen; en una venta entran.
+    var pesosHtml = par ? '<span class="'+(entra?'egreso':'ingreso')+'">'+(entra?'−':'+')+fmtMonto(montoArs)+'</span>'
+      : (m.cambioId ? '<span title="El movimiento en pesos vinculado ya no existe">—</span>' : '—');
     return '<tr>'+
       '<td class="mono" data-label="Fecha">'+esc(fechaISOaDDMM(m.fecha)||m.fecha||'')+'</td>'+
-      '<td data-label="Tipo">'+(entra?'<i class="bi bi-arrow-up-circle" style="color:var(--accent)"></i> ':'<i class="bi bi-arrow-down-circle" style="color:var(--danger)"></i> ')+TIPOS_USD_CORTO[tipo]+'</td>'+
-      '<td data-label="Centro">'+(m.centroId?renderChip(nombreCentro(m.centroId).split(' · ')[0], colorCentro(m.centroId), colorTextoCentro(m.centroId)):'—')+'</td>'+
-      '<td class="num mono" data-label="US$">'+(entra?'+':'−')+fmtMonto(cant)+'</td>'+
-      '<td class="num mono" data-label="Pesos">'+(par?fmtMonto(montoArs)+' <span style="font-size:11px;color:var(--ink-soft)">'+esc(nombreCentro(par.centroId).split(' · ')[0])+'</span>':(m.cambioId?'<span title="El movimiento en pesos vinculado ya no existe">—</span>':'—'))+'</td>'+
+      '<td data-label="Tipo">'+(entra?'<i class="bi bi-arrow-down-left" style="color:var(--accent)"></i> ':'<i class="bi bi-arrow-up-right" style="color:var(--danger)"></i> ')+TIPOS_USD_CORTO[tipo]+'</td>'+
+      '<td data-label="Cuenta">'+(m.centroId?renderChip(nombreCentro(m.centroId).split(' · ')[0], colorCentro(m.centroId), colorTextoCentro(m.centroId)):'—')+'</td>'+
+      '<td class="num mono" data-label="US$"><span class="'+(entra?'ingreso':'egreso')+'">'+(entra?'+':'−')+fmtMonto(cant)+'</span></td>'+
+      '<td class="num mono" data-label="Pesos">'+pesosHtml+'</td>'+
+      '<td data-label="Cuenta en pesos">'+(par && par.centroId ? renderChip(nombreCentro(par.centroId).split(' · ')[0], colorCentro(par.centroId), colorTextoCentro(par.centroId)) : '')+'</td>'+
       '<td class="num mono" data-label="Cotización">'+(par && cant ? fmtMonto(montoArs/cant) : '—')+'</td>'+
       '<td data-label="Categoría">'+(m.categoriaId?esc(nombreCategoria(m.categoriaId)):'—')+'</td>'+
       '<td data-label="Detalle">'+esc(m.detalle||'')+'</td>'+
@@ -4254,29 +4358,19 @@ function renderDolares(){
       '<button class="icon-btn icon-btn-danger" data-action="del-dolares" data-id="'+m.id+'" title="Borrar" aria-label="Borrar"><i class="bi bi-trash"></i></button></td>'+
     '</tr>';
   }).join('');
-
-  return ''+
-  '<div class="card">'+
-    '<h2><i class="bi bi-currency-dollar"></i> Tenencia de dólares</h2>'+
-    '<div style="font-size:12px;color:var(--ink-soft);margin-top:2px">Registrá acá las compras y ventas de dólares y, si hace falta, algún ingreso o gasto en USD. Una compra o venta mueve los dólares en el CC en dólares y crea sola la contraparte en pesos en Movimientos. Los montos en dólares no se suman a ningún informe en pesos.</div>'+
-  '</div>'+
-  '<div class="summary-cards">'+
-    '<div class="summary-card"><div class="label">Tenencia total</div><div class="value">'+fmtUsd(s.totalGeneral)+'</div></div>'+
-    '<div class="summary-card"><div class="label">Valor en pesos (dólar blue)</div>'+
-      (STATE.dolarBlueCargando ? '<div class="value" style="font-size:14px;color:var(--ink-soft)">Consultando…</div>'
-        : STATE.dolarBlueCompra ? '<div class="value">$'+fmtMonto(s.totalGeneral*STATE.dolarBlueCompra)+'</div>'
-        : '<div class="value" style="font-size:14px;color:var(--ink-soft)">Sin cotización</div>')+
-      dolarBlueInfoHtml()+
-    '</div>'+
-  '</div>'+
-  '<div class="card"><h3>Saldo en dólares por Centro de Costo</h3>'+
-    (s.filas.length || s.saldoSinCentro!==0 ? saldosUsdGruposHtml(s) : '<div class="empty">Todavía no hay Centros de Costo en dólares.</div>')+
-  '</div>'+
-  formHtml+
-  '<div class="card">'+
-    '<h3>Movimientos en dólares ('+lista.length+')</h3>'+
-    (lista.length ? '<table class="table tabla-movil"><thead><tr><th>Fecha</th><th>Tipo</th><th>Centro</th><th class="num">US$</th><th class="num">Pesos</th><th class="num">Cotización</th><th>Categoría</th><th>Detalle</th><th></th></tr></thead><tbody>'+rows+'</tbody></table>' : '<div class="empty">Todavía no cargaste ningún movimiento en dólares.</div>')+
+  var tabla = '<div class="card">'+
+    '<div class="dolares-tabla-head"><h3 style="margin-bottom:0">Movimientos en dólares ('+lista.length+(lista.length!==todos.length?' de '+todos.length:'')+')</h3>'+(todos.length?filtros:'')+'</div>'+
+    (lista.length ? '<table class="table tabla-movil"><thead><tr><th>Fecha</th><th>Tipo</th><th>Cuenta</th><th class="num">US$</th><th class="num">Pesos</th><th>Cuenta en pesos</th><th class="num">Cotización</th><th>Categoría</th><th>Detalle</th><th></th></tr></thead><tbody>'+rows+'</tbody></table>'
+      : '<div class="empty">'+(todos.length ? 'Ningún movimiento coincide con los filtros.' : 'Todavía no cargaste ningún movimiento en dólares.')+'</div>')+
   '</div>';
+
+  var comoFunciona = '<details class="saldos-como"><summary><i class="bi bi-info-circle"></i> ¿Cómo funciona?</summary>'+
+    '<div>Una compra o una venta mueve los dólares en la cuenta en dólares y crea sola la contraparte en pesos en Movimientos. Los montos en dólares no se suman a ningún informe en pesos. '+
+    '<b>Costo promedio:</b> lo que pagaste en promedio por los dólares que todavía tenés. Cada compra lo recalcula; las ventas y los gastos lo dejan igual: salen al costo promedio y, si tenés dólares con y sin costo, de los dos en proporción. '+
+    'Los dólares cargados como ingreso o saldo inicial no tienen costo y no entran en el cálculo. Las transferencias entre tus cuentas no lo cambian. '+
+    '<b>Resultado:</b> cuánto ganarías o perderías si vendieras hoy al blue compra los dólares con costo; "Ventas ya hechas" es lo que ya ganaste o perdiste al vender.</div></details>';
+
+  return kpis + barra + saldoCuentas + tabla + comoFunciona;
 }
 
 // ===================== USDT (tenencia + ventas que se acreditan en pesos) =====================
@@ -4442,7 +4536,7 @@ function bindEvents(){
   document.querySelectorAll('.tab').forEach(function(t){
     t.addEventListener('click', function(){
       var tabId = t.getAttribute('data-tab');
-      STATE.activeTab = tabId; STATE.editing = null; STATE.movDraft = null; STATE.usdtDraft = null; STATE.usdtFormMsg = null; STATE.usdtIngresoOpcionalesAbierto = false; STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.nuevoMovAbierto = false; STATE.menuMovilAbierto = false; STATE.multiSelectAbierto = null; STATE.bulkEditMovAbierto = false; STATE.movSeleccionados = [];
+      STATE.activeTab = tabId; STATE.editing = null; STATE.movDraft = null; STATE.usdtDraft = null; STATE.usdtFormMsg = null; STATE.usdtIngresoOpcionalesAbierto = false; STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = false; STATE.nuevoMovAbierto = false; STATE.menuMovilAbierto = false; STATE.multiSelectAbierto = null; STATE.bulkEditMovAbierto = false; STATE.movSeleccionados = [];
       render();
       // Primera vez que se entra a USDT (o a Resumen/Saldos/Flujo, que valúan a la cotización de hoy el USDT de
       // sueldo todavía sin vender) en esta sesión: traer la cotización sola, sin que haya que tocar "Actualizar".
@@ -4637,6 +4731,13 @@ function bindEvents(){
       STATE.dolaresDraft = draft;
       render();
     });
+  });
+
+  // Filtros de la tabla de movimientos en dólares (cuenta y tipo).
+  [['usd-filtro-centro','dolaresFiltroCentro'], ['usd-filtro-tipo','dolaresFiltroTipo']].forEach(function(par){
+    var selFiltro = document.getElementById(par[0]);
+    if(!selFiltro) return;
+    selFiltro.addEventListener('change', function(){ STATE[par[1]] = selFiltro.value; render(); });
   });
 
   // Formulario de USDT: mostrar/ocultar los campos de venta al cambiar el Tipo,
@@ -4916,7 +5017,7 @@ async function handleAction(action, id){
     STATE.comboAbierto = null; STATE.comboBusqueda = '';
     STATE.bulkEditMovAbierto = false; STATE.bulkEditMovMsg = null;
     STATE.usdtFormMsg = null; STATE.movFieldErrors = null;
-    STATE.dolaresDraft = null; STATE.dolaresFormMsg = null;
+    STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = false;
     render(); return;
   }
   if(action==='abrir-nuevo-mov'){
@@ -5938,7 +6039,19 @@ async function handleAction(action, id){
     STATE.dolaresDraft = draftBlue;
     render(); return;
   }
-  if(action==='edit-dolares'){ STATE.editing = {type:'usd', id:id}; STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; render(); return; }
+  if(action==='edit-dolares'){ STATE.editing = {type:'usd', id:id}; STATE.dolaresDraft = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = false; render(); return; }
+  // "+ Compra" / "+ Venta" / "Otro movimiento": abre el formulario (modal) con el tipo ya elegido.
+  if(action==='abrir-dolares'){
+    STATE.editing = null; STATE.dolaresFormMsg = null; STATE.dolaresFormAbierto = true;
+    STATE.dolaresDraft = {tipo: TIPOS_USD[id] ? id : 'compra', fecha:fechaHoyISO(), cantidad:'', centroId:'', montoArs:'', centroArsId:'', categoriaId:'', subcategoriaId:'', detalle:'', centroDestinoId:''};
+    render(); return;
+  }
+  if(action==='limpiar-filtros-dolares'){ STATE.dolaresFiltroCentro = ''; STATE.dolaresFiltroTipo = ''; render(); return; }
+  // Clic en una cuenta del saldo: filtra la tabla de movimientos por esa cuenta (otro clic la saca).
+  if(action==='filtrar-dolares-centro'){
+    STATE.dolaresFiltroCentro = STATE.dolaresFiltroCentro===id ? '' : (id||'');
+    render(); return;
+  }
   if(action==='del-dolares'){
     var usdBorrar = STATE.movimientosUsd.find(function(x){ return x.id===id; });
     var avisoPar = movimientoPesosDeCambio(usdBorrar) ? ' Esto también borra el movimiento en pesos vinculado en Movimientos.' : '';
@@ -5963,25 +6076,25 @@ async function handleAction(action, id){
     STATE.dolaresDraft = vD;
     var cantD = Math.abs(parseFloat(vD.cantidad))||0;
     if(!vD.fecha || !cantD || !vD.centroId){
-      STATE.dolaresFormMsg = 'Completá al menos: fecha, cantidad de dólares (mayor a 0) y CC en dólares.';
+      STATE.dolaresFormMsg = 'Completá al menos: fecha, cantidad de dólares (mayor a 0) y cuenta en dólares.';
       render(); return;
     }
     if(vD.tipo==='transferencia'){
       var catTecD = categoriaTecUsd();
       if(!catTecD){ STATE.dolaresFormMsg = 'Creá primero una categoría de tipo TEC en ABM → Categorías.'; render(); return; }
-      if(!vD.centroDestinoId){ STATE.dolaresFormMsg = 'Elegí el CC en dólares destino.'; render(); return; }
+      if(!vD.centroDestinoId){ STATE.dolaresFormMsg = 'Elegí la cuenta en dólares destino.'; render(); return; }
       // Se guarda como gasto TEC en el origen; el espejo (ingreso en el destino) lo crea el bloque de abajo.
       vD = Object.assign({}, vD, { tipo:'egreso', categoriaId: catTecD.id, subcategoriaId:'' });
     }
     var esCambioD = vD.tipo==='compra' || vD.tipo==='venta';
     var montoArsD = Math.abs(parseFloat(vD.montoArs))||0;
     if(esCambioD && (!montoArsD || !vD.centroArsId || !vD.categoriaId)){
-      STATE.dolaresFormMsg = 'Para una '+vD.tipo+' completá también: pesos, CC en pesos y Categoría.';
+      STATE.dolaresFormMsg = 'Para una '+vD.tipo+' completá también: pesos, cuenta en pesos y Categoría.';
       render(); return;
     }
     var destinoD = (!esCambioD && esTipoCategoria(vD.categoriaId, 'tec')) ? vD.centroDestinoId : '';
     if(destinoD && destinoD===vD.centroId){
-      STATE.dolaresFormMsg = 'El CC destino tiene que ser distinto al de origen.';
+      STATE.dolaresFormMsg = 'La cuenta destino tiene que ser distinta a la de origen.';
       render(); return;
     }
     STATE.dolaresFormMsg = null; STATE.dbError = null;
@@ -6033,6 +6146,7 @@ async function handleAction(action, id){
       STATE.saldosDirty = true;
       STATE.editing = null;
       STATE.dolaresDraft = null;
+      STATE.dolaresFormAbierto = false;
     }catch(e){ STATE.dbError = 'No se pudo guardar el movimiento en dólares: '+(e.message||e); }
     render(); return;
   }
